@@ -15,13 +15,18 @@
 //         -> shows the kiosk on the BoothWatch dashboard (alerts work as for a booth)
 //     {action:"poll"}  -> {closed, closed_message, screenshot_requested_at, commands} (dashboard buttons)
 //     {action:"command_done", id, ok, result}   {action:"screenshot", image}  (JPEG, base64)
+//     {action:"scan_upload", visit, files:["scan","A","B"]}  -> {uploads:[{name, url}]}  (PUT each JPEG):
+//         pictures of a scan for the Scans tab (thumbnails, or full_scan/full_A/full_B on request)
 //
 //   Daily cleanup (header x-cleanup-key, from a scheduled database job)
-//     {action:"cleanup"}  -> removes sessions older than app_settings.kiosk_retention_days
+//     {action:"cleanup"}  -> removes sessions older than app_settings.kiosk_retention_days,
+//                            scan thumbnails after 30 days and full-size scan files after 7
 
 import { createClient } from "npm:@supabase/supabase-js@2";
 
 const BUCKET = "kiosk-sessions";
+const SCANS = "kiosk-scans";
+const SCAN_FILES = ["scan", "A", "B", "full_scan", "full_A", "full_B"];
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
   { auth: { persistSession: false } });
 
@@ -50,7 +55,7 @@ async function agentBooth(req: Request) {
 async function kiosk(req: Request) {
   const t = req.headers.get("x-kiosk-token") ?? "";
   if (!UUID.test(t)) return null;
-  const { data } = await db.from("kiosks").select("id, name").eq("token", t).maybeSingle();
+  const { data } = await db.from("kiosks").select("id, name, booth_id").eq("token", t).maybeSingle();
   return data;
 }
 
@@ -197,6 +202,33 @@ async function screenshot(k: any, body: any) {
   return json({ ok: true });
 }
 
+// Upload links for the pictures of one scan (the kiosk PUTs each JPEG to its link).
+async function scanUpload(k: any, body: any) {
+  if (!k.booth_id) return json({ error: "kiosk not on the dashboard" }, 400);
+  const visit = String(body.visit ?? "");
+  if (!/^[0-9a-f]{12}$/.test(visit)) return json({ error: "bad visit" }, 400);
+  const names = [...new Set((Array.isArray(body.files) ? body.files : []).map(String))].filter((n) => SCAN_FILES.includes(n));
+  const uploads = [];
+  for (const name of names) {
+    const { data, error } = await db.storage.from(SCANS).createSignedUploadUrl(`${k.booth_id}/${visit}/${name}.jpg`, { upsert: true });
+    if (error) return json({ error: error.message }, 500);
+    uploads.push({ name, url: data.signedUrl });
+  }
+  return json({ uploads });
+}
+
+async function cleanupScans() {
+  let removed = 0;
+  for (let round = 0; round < 20; round++) {
+    const { data, error } = await db.rpc("kiosk_scan_files_to_delete", { p_thumb_days: 30, p_full_days: 7, p_limit: 1000 });
+    if (error || !data?.length) break;
+    const { error: se } = await db.storage.from(SCANS).remove(data as string[]);
+    if (se) break;
+    removed += data.length;
+  }
+  return removed;
+}
+
 async function cleanup() {
   const days = await retentionDays();
   const cutoff = new Date(Date.now() - days * 86400000).toISOString();
@@ -216,7 +248,8 @@ async function cleanup() {
     await db.from("kiosk_sessions").delete().in("id", old.map((s: any) => s.id));
     removed += old.length;
   }
-  return json({ ok: true, removed, retention_days: days });
+  const scan_files_removed = await cleanupScans();
+  return json({ ok: true, removed, retention_days: days, scan_files_removed });
 }
 
 Deno.serve(async (req) => {
@@ -230,13 +263,14 @@ Deno.serve(async (req) => {
       if (!booth) return json({ error: "not allowed" }, 401);
       return action === "begin" ? await begin(booth, body) : await finish(booth, body);
     }
-    if (["list", "get", "heartbeat", "poll", "command_done", "screenshot"].includes(action)) {
+    if (["list", "get", "heartbeat", "poll", "command_done", "screenshot", "scan_upload"].includes(action)) {
       const k = await kiosk(req);
       if (!k) return json({ error: "not allowed" }, 401);
       if (action === "heartbeat") return await heartbeat(k, body);
       if (action === "poll") return await poll(k);
       if (action === "command_done") return await commandDone(k, body);
       if (action === "screenshot") return await screenshot(k, body);
+      if (action === "scan_upload") return await scanUpload(k, body);
       return action === "list" ? await list(k, body) : await get(k, body);
     }
     if (action === "cleanup") {

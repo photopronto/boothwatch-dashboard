@@ -691,6 +691,36 @@
   .log.bad .log-b b{ color: var(--ink); }
   .log.ok .log-b b::before{ content:"✓ "; color: var(--accent); }
   .log.bad .log-b b::before{ content:"● "; color: var(--ink); }
+  .scan{ border-top:1px solid var(--line); font-size:13px; }
+  .scan:first-child{ border-top:0; }
+  .scan summary{ display:grid; grid-template-columns: 170px 1fr auto; gap:6px 14px; align-items:start; padding:11px 0; cursor:pointer; list-style:none; }
+  .scan summary::-webkit-details-marker{ display:none; }
+  .scan-b{ min-width:0; display:flex; flex-direction:column; gap:2px; }
+  .scan-b span{ color: var(--muted); font-size:12px; font-weight:500; overflow-wrap:anywhere; }
+  .scan-o{ font-size:11px; font-weight:700; border-radius:999px; padding:3px 10px; white-space:nowrap; background: var(--inner); color: var(--muted); }
+  .scan-o.ok{ background: var(--accent); color:#fff; }
+  .scan-o.bad{ background: var(--ink); color:#fff; }
+  .scan-d{ display:grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap:8px; padding: 0 0 14px; }
+  .kv{ background: var(--inner); border-radius:12px; padding:9px 12px; min-width:0; }
+  .kv span{ display:block; color: var(--muted); font-size:11px; font-weight:500; margin-bottom:3px; }
+  .kv b{ font-size:13px; font-weight:600; overflow-wrap:anywhere; }
+  .pics{ padding: 2px 0 12px; }
+  .pic-row{ display:flex; gap:12px; overflow-x:auto; padding-bottom:4px; }
+  .pic{ margin:0; flex:none; display:flex; flex-direction:column; gap:6px; }
+  .pic a{ display:block; background: var(--inner); border-radius:12px; padding:8px; }
+  .pic img{ display:block; height:240px; width:auto; max-width:260px; object-fit:contain; border-radius:4px; }
+  .pic-wait{ height:256px; width:120px; display:flex; align-items:center; justify-content:center; text-align:center; background: var(--inner); border-radius:12px; color: var(--muted); font-size:12px; font-weight:500; }
+  .pic figcaption{ font-size:11.5px; font-weight:500; color: var(--muted); max-width:276px; }
+  .pic figcaption b{ color: var(--accent); font-weight:600; }
+  .pic-act{ display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-top:8px; }
+  .pic-note{ font-size:12px; font-weight:500; color: var(--muted); }
+  .pic-view{ position:fixed; inset:0; z-index:1000; background: rgba(10,10,11,.88); display:flex; flex-direction:column; align-items:center; justify-content:center; gap:12px; padding:20px; }
+  .pic-view img{ max-width:100%; max-height:calc(100vh - 90px); object-fit:contain; background:#fff; }
+  .pic-view-bar{ display:flex; gap:12px; align-items:center; }
+  .pic-view-bar a, .pic-view-bar button{ color:#fff; background: rgba(255,255,255,.14); border:0; border-radius:999px; padding:8px 16px; font:inherit; font-size:13px; text-decoration:none; cursor:pointer; }
+  .fact-sub{ display:block; font-style:normal; color: var(--muted); font-size:11.5px; font-weight:500; margin-top:3px; }
+  @media (max-width: 640px){ .scan summary{ grid-template-columns: 1fr auto; } .scan summary .log-t{ grid-column: 1 / -1; }
+    .scan-d, .facts.scan-facts{ grid-template-columns: 1fr 1fr; } .kv{ padding:8px 10px; } }
   .log-tag{ font-size:11px; font-weight:600; color: var(--muted); background: var(--inner); border-radius:999px; padding:3px 9px; white-space:nowrap; }
   .muted-h{ color: var(--muted); font-weight:500; font-size:13px; margin-left:6px; }
   @media (max-width: 760px){
@@ -1291,7 +1321,7 @@ function boothParts(b){
         </div>`).join('');
 
   const waiting = waitingShots.has(b.id);
-  const cmdNames = { restart_pc: 'Restart PC', restart_program: c => 'Restart ' + ((c.args && c.args.program) || 'program'), read_paper: 'Read paper left', reconnect_reader: 'Reconnect card reader' };
+  const cmdNames = { restart_pc: 'Restart PC', restart_program: c => 'Restart ' + ((c.args && c.args.program) || 'program'), read_paper: 'Read paper left', reconnect_reader: 'Reconnect card reader', scan_full: 'Send full-size scan pictures' };
   let cmdLine = '';
   if(cmd){
     const label = typeof cmdNames[cmd.kind] === 'function' ? cmdNames[cmd.kind](cmd) : (cmdNames[cmd.kind] || cmd.kind);
@@ -1435,6 +1465,7 @@ function kioskControls(b){
       <h2>Kiosk</h2>
       <div class="facts">
         ${fact('Screen', esc(k.closed ? 'Out of service' : (k.screen ? k.screen.replace(/_/g, ' ').replace(/^./, x => x.toUpperCase()) : 'unknown')))}
+        ${fact('Scans today', `${t.scans || 0}${t.scans ? ` · ${pctBought(t.prints, t.scans)} bought a print` : ''}`)}
         ${fact('Prints today', `${t.prints || 0}${t.refunded ? ` · ${t.refunded} refunded` : ''}`)}
         ${fact('From receipts', t.receipt || 0)}
         ${fact('Matched to booth photos', t.matched || 0)}
@@ -1944,7 +1975,8 @@ function wireBoothCards(framesEl, booths){
 
 // ═══════════════ One page per booth ═══════════════
 const BOOTH_TABS = [['overview', 'Overview'], ['controls', 'Controls'], ['settings', 'Settings'], ['logs', 'Logs']];
-let boothTab = (() => { try { const t = localStorage.getItem('bw-booth-tab'); return BOOTH_TABS.some(x => x[0] === t) ? t : 'overview'; } catch(e){ return 'overview'; } })();
+const boothTabsFor = b => isKiosk(b) ? [BOOTH_TABS[0], ['scans', 'Scans'], ...BOOTH_TABS.slice(1)] : BOOTH_TABS;
+let boothTab = (() => { try { const t = localStorage.getItem('bw-booth-tab'); return BOOTH_TABS.some(x => x[0] === t) || t === 'scans' ? t : 'overview'; } catch(e){ return 'overview'; } })();
 let showPrintsCol = (() => { try { return localStorage.getItem('bw-prints-col') === '1'; } catch(e){ return false; } })();
 let bpId = null, bpData = null, bpHtml = {}, bpFilter = 'all', bpSettingsDrawn = false;
 const goBooth = id => { location.hash = '#/booth/' + encodeURIComponent(id); };
@@ -1952,7 +1984,7 @@ const goBooth = id => { location.hash = '#/booth/' + encodeURIComponent(id); };
 async function loadBoothStats(id){
   let all = [], from = 0;
   for(;;){
-    const { data, error } = await sb.from('daily_stats').select('booth_id, day, sessions, prints').eq('booth_id', id).order('day').range(from, from + 999);
+    const { data, error } = await sb.from('daily_stats').select('booth_id, day, sessions, prints, scans').eq('booth_id', id).order('day').range(from, from + 999);
     if(error) throw error;
     all = all.concat(data);
     if(data.length < 1000) break;
@@ -1981,9 +2013,16 @@ async function loadBoothHistory(id){
     safe(sb.from('booth_outages').select('*').eq('booth_id', id).order('started_at', { ascending: false }).limit(100)),
     safe(sb.from('booth_commands').select('id, kind, args, status, result, created_at, completed_at').eq('booth_id', id).order('id', { ascending: false }).limit(100)),
     safe(sb.from('support_reports').select('id, created_at, issue, status, outcome').eq('booth_id', id).order('created_at', { ascending: false }).limit(50)),
-    safe(sb.from('booth_events').select('at, kind, n, detail').eq('booth_id', id).order('at', { ascending: false }).limit(800)),
+    safe(sb.from('booth_events').select('at, kind, n, detail').eq('booth_id', id).neq('kind', 'scan').order('at', { ascending: false }).limit(800)),
   ]);
   return { alerts, outages, commands, reports, events };
+}
+// Every scan on a kiosk, start to finish (the kiosk sends one 'scan' entry per visit).
+async function loadScanVisits(id, max){
+  try {
+    const { data, error } = await sb.from('booth_events').select('at, detail').eq('booth_id', id).eq('kind', 'scan').order('at', { ascending: false }).limit(max || 300);
+    return error ? [] : (data || []).map(r => ({ ...(r.detail || {}), at: r.at }));
+  } catch(e){ return []; }
 }
 
 async function renderBoothPage(id){
@@ -1993,11 +2032,14 @@ async function renderBoothPage(id){
   const booths = await loadBooths();
   if(view !== 'booth' || bpId !== id) return;
   boothCache = booths;
-  if(!booths.find(x => x.id === id)){ el.innerHTML = `<div class="empty">That booth was not found. <a href="#/booths">Back to the booths</a></div>`; return; }
+  const thisBooth = booths.find(x => x.id === id);
+  if(!thisBooth){ el.innerHTML = `<div class="empty">That booth was not found. <a href="#/booths">Back to the booths</a></div>`; return; }
+  const tabs = boothTabsFor(thisBooth);
+  if(!tabs.some(x => x[0] === boothTab)) boothTab = 'overview';
   el.innerHTML = `
     <a class="bp-back" href="#/booths"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>Booths</a>
     <div id="bp-top"></div>
-    <div class="stabs" role="tablist" aria-label="Booth sections">${BOOTH_TABS.map(([k, n]) => `<button role="tab" type="button" data-bp-tab="${k}" class="${k === boothTab ? 'on' : ''}" aria-selected="${k === boothTab}">${n}</button>`).join('')}</div>
+    <div class="stabs" role="tablist" aria-label="Booth sections">${tabs.map(([k, n]) => `<button role="tab" type="button" data-bp-tab="${k}" class="${k === boothTab ? 'on' : ''}" aria-selected="${k === boothTab}">${n}</button>`).join('')}</div>
     <div id="bp-body"></div>`;
   el.querySelectorAll('[data-bp-tab]').forEach(btn => btn.onclick = () => {
     boothTab = btn.dataset.bpTab;
@@ -2016,11 +2058,12 @@ async function refreshBoothPage(){
   bpBusy = true;
   try {
     const id = bpId;
-    const [booths, cmds, rows, history, sess] = await Promise.all([
+    const [booths, cmds, rows, history, sess, visits] = await Promise.all([
       loadBooths(), loadLastCommands([id]),
       (bpData && Date.now() - bpData.statsAt < 25000) ? Promise.resolve(bpData.rows) : loadBoothStats(id).catch(e => { console.error(e); return (bpData && bpData.rows) || []; }),
       (boothTab === 'logs' || boothTab === 'overview') ? ((bpData && Date.now() - bpData.histAt < 25000) ? Promise.resolve(bpData.history) : loadBoothHistory(id)) : Promise.resolve((bpData && bpData.history) || null),
       (bpData && bpData.sess && Date.now() - bpData.sessAt < 60000) ? Promise.resolve(bpData.sess) : loadSessionTimes(id),
+      boothTab === 'scans' ? ((bpData && bpData.visits && Date.now() - bpData.visitsAt < 25000) ? Promise.resolve(bpData.visits) : loadScanVisits(id, scanMax)) : Promise.resolve((bpData && bpData.visits) || null),
     ]);
     if(view !== 'booth' || bpId !== id) return;
     boothCache = booths;
@@ -2028,7 +2071,7 @@ async function refreshBoothPage(){
     if(!b){ mainEl().innerHTML = `<div class="empty">That booth was not found. <a href="#/booths">Back to the booths</a></div>`; return; }
     b.lastCommand = cmds[id] || null;
     const prev = bpData || {};
-    bpData = { b, rows, history, sess, sessAt: (prev.sess === sess) ? prev.sessAt : Date.now(), statsAt: (prev.rows === rows) ? prev.statsAt : Date.now(), histAt: (prev.history === history) ? prev.histAt : Date.now() };
+    bpData = { b, rows, history, sess, visits, visitsAt: (prev.visits === visits) ? prev.visitsAt : Date.now(), sessAt: (prev.sess === sess) ? prev.sessAt : Date.now(), statsAt: (prev.rows === rows) ? prev.statsAt : Date.now(), histAt: (prev.history === history) ? prev.histAt : Date.now() };
     drawBoothTop();
     drawBoothBody();
   } finally { bpBusy = false; }
@@ -2060,17 +2103,19 @@ function drawBoothBody(){
     drawBoothSettings(host, b);
     return;
   }
-  const html = boothTab === 'overview' ? bpOverviewHtml() : boothTab === 'controls' ? boothControls(b) : bpLogsHtml();
+  const html = boothTab === 'overview' ? bpOverviewHtml() : boothTab === 'controls' ? boothControls(b) : boothTab === 'scans' ? bpScansHtml() : bpLogsHtml();
   if(html === bpHtml.body && bpHtml.tab === boothTab) return;
   bpHtml.body = html; bpHtml.tab = boothTab;
   host.innerHTML = html;
   if(boothTab === 'overview') wireBpOverview(host);
   else if(boothTab === 'controls') wireBoothCards(host, [bpData.b]);
+  else if(boothTab === 'scans') wireBpScans(host);
   else wireBpLogs(host);
 }
 
 // ── Overview tab ──
 const fmt1 = n => String(Math.round(n * 10) / 10);
+const pctBought = (sold, scans) => scans ? Math.round(100 * Math.min(sold || 0, scans) / scans) + '%' : '–';
 const fmtInt = n => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 function bpNumbers(b, rows){
   const today = ymd(new Date());
@@ -2085,7 +2130,7 @@ function bpNumbers(b, rows){
     const t = per([f, to]);
     let trading = 0;
     for(let d = f; d <= to; d = addDays(d, 1)){ const r = byDay.get(d); if(r && r.sessions > 0) trading++; }
-    return { days, sessions: t.sessions, prints: t.prints, sales: t.sales, trading };
+    return { days, sessions: t.sessions, prints: t.prints, scans: t.scans, sales: t.sales, trading };
   };
   const wins = [['Last 30 days', window_(addDays(today, -29), today)], ['Last 90 days', window_(addDays(today, -89), today)], ['This year', window_(periodRange('year')[0], today)], ['All time', window_(first, today)]];
   // average sessions for each weekday over the last 90 days
@@ -2107,11 +2152,11 @@ function bpOverviewHtml(){
   const m = (b.config && b.config.money) || {}, free = m.free === true, priced = !free && Number(m.price || 0) > 0;
   const K = isKiosk(b), W = K ? 'Prints sold' : 'Sessions', w = K ? 'prints sold' : 'sessions', w1 = K ? 'print sold' : 'session';
   const kt = kioskStatus(b).today || {};
-  const kioskNow = K ? `<div class="agent-info" style="margin-top:10px">Today: ${kt.prints || 0} giant print${kt.prints === 1 ? '' : 's'} (${kt.receipt || 0} from receipts, ${kt.matched || 0} matched to booth photos, ${kt.as_is || 0} enlarged as they are)${kt.refunded ? `, ${kt.refunded} refunded` : ''} · ${esc(kioskSyncText(kioskStatus(b)))}</div>` : '';
+  const kioskNow = K ? `<div class="agent-info" style="margin-top:10px">Today: ${kt.scans || 0} scan${kt.scans === 1 ? '' : 's'}${kt.scans ? ` (${pctBought(kt.prints, kt.scans)} bought a print)` : ''}, ${kt.prints || 0} giant print${kt.prints === 1 ? '' : 's'} (${kt.receipt || 0} from receipts, ${kt.matched || 0} matched to booth photos, ${kt.as_is || 0} enlarged as they are)${kt.refunded ? `, ${kt.refunded} refunded` : ''} · ${esc(kioskSyncText(kioskStatus(b)))}</div>` : '';
   const N = bpNumbers(b, rows);
   const openAlerts = ((history && history.alerts) || []).filter(a => !a.resolved_at);
   const th = (label, cls) => `<th class="num ${cls || ''}">${label}</th>`;
-  const trows = N.table.map(r => `<tr><td>${esc(r.label)}</td><td class="num">${fmtInt(r.sessions)}</td>${priced ? `<td class="num">${money(r.sales)}</td>` : ''}${showPrintsCol ? `<td class="num">${fmtInt(r.prints)}</td>` : ''}</tr>`).join('');
+  const trows = N.table.map(r => `<tr><td>${esc(r.label)}</td>${K ? `<td class="num">${fmtInt(r.scans || 0)}</td>` : ''}<td class="num">${fmtInt(r.sessions)}</td>${K ? `<td class="num">${r.scans ? pctBought(r.sessions, r.scans) : '–'}</td>` : ''}${priced ? `<td class="num">${money(r.sales)}</td>` : ''}${showPrintsCol ? `<td class="num">${fmtInt(r.prints)}</td>` : ''}</tr>`).join('');
   const arow = (label, fn, cls) => `<tr><td>${label}</td>${N.wins.map(([, w]) => `<td class="num">${fn(w)}</td>`).join('')}</tr>`;
   const perDay = w => w.sessions / w.days;
   const perTrading = w => w.trading ? w.sessions / w.trading : 0;
@@ -2131,9 +2176,9 @@ function bpOverviewHtml(){
       <div class="chart-head"><h2>${W}${priced ? ' and takings' : ''}</h2>
         <button type="button" class="btn-sm" id="bp-prints-toggle">${showPrintsCol ? 'Hide prints' : 'Show prints'}</button></div>
       <div class="tbl-wrap"><table class="tbl">
-        <thead><tr><th></th>${th(W)}${priced ? th('Takings') : ''}${showPrintsCol ? th('Prints') : ''}</tr></thead>
+        <thead><tr><th></th>${K ? th('Scans') : ''}${th(W)}${K ? th('Bought') : ''}${priced ? th('Takings') : ''}${showPrintsCol ? th('Prints') : ''}</tr></thead>
         <tbody>${trows}</tbody></table></div>
-      <p class="help" style="margin:10px 0 0">${priced ? `Takings are ${w} × ${money(Number(m.price))} per ${K ? 'print' : 'session'}, before costs and refunds.${K ? ' Free and staff prints are counted in Prints, not sold.' : ''}` : free ? 'This booth is free to use, so only sessions are counted.' : 'No price is set for this booth, so takings are not shown. Set one in the Settings tab.'}</p>
+      <p class="help" style="margin:10px 0 0">${priced ? `Takings are ${w} × ${money(Number(m.price))} per ${K ? 'print' : 'session'}, before costs and refunds.${K ? ' Free and staff prints are counted in Prints, not sold.' : ''}${K ? ' Scans counts every strip and receipt put into the scanner; Bought is prints sold ÷ scans. Scans are counted from 1.28.0 onwards.' : ''}` : free ? 'This booth is free to use, so only sessions are counted.' : 'No price is set for this booth, so takings are not shown. Set one in the Settings tab.'}</p>
     </section>
 
     <section class="panel">
@@ -2141,6 +2186,7 @@ function bpOverviewHtml(){
       <div class="tbl-wrap"><table class="tbl">
         <thead><tr><th></th>${N.wins.map(([n]) => th(esc(n))).join('')}</tr></thead>
         <tbody>
+          ${K ? arow('Scans per day', x => fmt1((x.scans || 0) / x.days)) + arow('Scans that bought a print', x => x.scans ? pctBought(x.sessions, x.scans) : '–') : ''}
           ${arow(W + ' per day', x => fmt1(perDay(x)))}
           ${arow(W + ' per busy day', x => fmt1(perTrading(x)))}
           ${arow(W + ' per week', x => fmt1(perDay(x) * 7))}
@@ -2197,7 +2243,7 @@ function wireBpOverview(host){
 
 // ── Logs tab ──
 const fmtDT = d => d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }) + ', ' + d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-const CMD_NAMES = { restart_pc: 'Restart PC', restart_program: c => 'Restart ' + ((c.args && c.args.program) || 'program'), read_paper: 'Read paper now', reconnect_reader: 'Reconnect card reader' };
+const CMD_NAMES = { restart_pc: 'Restart PC', restart_program: c => 'Restart ' + ((c.args && c.args.program) || 'program'), read_paper: 'Read paper now', reconnect_reader: 'Reconnect card reader', scan_full: 'Send full-size scan pictures' };
 function bpLogEntries(){
   const { b, history } = bpData, h = history || { alerts: [], outages: [], commands: [], reports: [], events: [] }, out = [];
   for(const a of h.alerts){
@@ -2282,6 +2328,172 @@ function bpLogsHtml(){
 function wireBpLogs(host){
   host.querySelectorAll('[data-log-f]').forEach(btn => btn.onclick = () => { bpFilter = btn.dataset.logF; bpLogMax = 250; bpHtml = {}; drawBoothBody(); });
   const mo = host.querySelector('#bp-more-log'); if(mo) mo.onclick = () => { bpLogMax += 250; bpHtml = {}; drawBoothBody(); };
+}
+
+
+// ── Scans tab (kiosks): every strip or receipt scanned, what it matched, what was offered and what happened ──
+let scanFilter = 'all', scanMax = 300, scanRange = 7;
+const scanOpen = new Set();
+const SCAN_FILTERS = [['all', 'All'], ['printed', 'Printed'], ['no_sale', "Didn't buy"], ['matched', 'Matched'], ['recognised', 'Recognised'], ['none', 'Not matched'], ['problem', 'Problems']];
+const SCAN_OUTCOME = {
+  printed_paid: ['Printed · paid', 'ok'], printed_free: ['Printed · free', 'ok'], printed: ['Printed', 'ok'],
+  refunded: ['Print failed · refunded', 'bad'], declined: ['Card declined', 'bad'], error: ['Problem', 'bad'],
+  no_sale: ["Didn't buy", ''], abandoned: ['Left before the preview', ''],
+};
+const SCAN_SOURCE = { strip: 'Strip', receipt: 'Receipt (QR on the strip slot)', barcode: 'Receipt (barcode reader)' };
+const SCAN_KIND = { venue: 'Venue booth strip', analogue: 'Analogue (chemical) strip', film: 'Film-style strip', film_logo: 'Strip with a logo', clean: 'Plain-background strip', other: 'Something else' };
+function scanMatchText(v){
+  const m = v.match || 'none', at = v.booth ? ' · ' + v.booth : '';
+  if(m === 'matched') return 'Matched to a session' + at;
+  if(m === 'receipt') return 'Receipt for a session' + at;
+  if(m.startsWith('matched_')) return 'Matched to a session' + at + ' (' + ({ used: 'already printed', expired: 'photos expired', incomplete: 'photos still arriving' }[m.slice(8)] || m.slice(8)) + ')';
+  if(m.startsWith('receipt_')) return 'Receipt ' + ({ unknown: 'not recognised', used: 'already used', expired: 'expired', incomplete: 'photos still arriving' }[m.slice(8)] || m.slice(8));
+  if(m === 'recognised') return 'Not matched · looks like ' + (v.recognised_booth || 'a known booth');
+  return 'Not matched' + (v.strip_kind ? ' · ' + (SCAN_KIND[v.strip_kind] || v.strip_kind) : '');
+}
+const scanMatchGroup = v => { const m = v.match || 'none'; return m.startsWith('matched') || m.startsWith('receipt') ? 'matched' : m === 'recognised' ? 'recognised' : 'none'; };
+const scanPrinted = v => v.printed && v.printed.status !== 'reversed';
+function scanVer(x){ return x ? `${x.key}${x.label ? ' · ' + x.label : ''} — ${x.layout || 'no layout'}${x.size ? ' · ' + x.size : ''}` : '–'; }
+function bpScansHtml(){
+  const all = (bpData.visits || []), since = Date.now() - scanRange * 86400000;
+  const inRange = all.filter(v => new Date(v.at) >= since);
+  const n = inRange.length, cnt = f => inRange.filter(f).length;
+  const printed = cnt(scanPrinted), paid = cnt(v => v.printed && v.printed.status === 'paid');
+  const offered = cnt(v => (v.versions || []).length);
+  const fact = (k, val, sub) => `<div class="fact"><span>${k}</span><b>${val}</b>${sub ? `<em class="fact-sub">${sub}</em>` : ''}</div>`;
+  const pc = (a, b) => b ? Math.round(100 * a / b) + '%' : '–';
+  const chosenB = cnt(v => scanPrinted(v) && v.printed.key === 'B'), chosenA = cnt(v => scanPrinted(v) && v.printed.key === 'A');
+  const pass = v => scanFilter === 'all' ? true : scanFilter === 'printed' ? scanPrinted(v) : scanFilter === 'no_sale' ? (v.outcome === 'no_sale' || v.outcome === 'abandoned')
+    : scanFilter === 'problem' ? ['error', 'declined', 'refunded'].includes(v.outcome) : scanMatchGroup(v) === scanFilter;
+  const list = inRange.filter(pass);
+  const row = v => {
+    const [oText, oTone] = SCAN_OUTCOME[v.outcome] || [v.outcome || '–', ''];
+    const ver = v.versions || [], p = v.printed;
+    const summary = p ? 'Printed ' + scanVer(p) : ver.length ? 'Offered ' + ver.map(x => x.key + (x.label ? ' (' + x.label + ')' : '')).join(' and ') : (v.error || '');
+    const kv = (k, val) => val == null || val === '' ? '' : `<div class="kv"><span>${k}</span><b>${val}</b></div>`;
+    const sessAt = v.session_at ? fmtDT(new Date(v.session_at * 1000)) : '';
+    const details = [
+      kv('Scanned', esc(fmtDT(new Date(v.at)))),
+      kv('What went in', esc(SCAN_SOURCE[v.source] || v.source || '')),
+      kv('Strip type', esc(SCAN_KIND[v.strip_kind] || v.strip_kind || '')),
+      kv('Matched', esc(scanMatchText(v))),
+      kv('Session code', esc(v.code || '')),
+      kv('Booth', esc(v.booth || '')),
+      kv('Event', esc(v.event || '')),
+      kv('Session taken', esc(sessAt)),
+      kv('Match agreement', v.agreement != null ? v.agreement + '%' : ''),
+      kv('Looks like booth', esc(v.recognised_booth || '')),
+      ...ver.map(x => kv('Version ' + esc(x.key) + (x.label ? ' · ' + esc(x.label) : ''), esc((x.layout || 'no layout') + (x.size ? ' · ' + x.size + ' paper' : '')))),
+      kv('Guest picked', esc(v.chosen || (ver.length === 1 && p ? 'A (only option)' : ''))),
+      kv('Card reader', esc((v.payments || []).join(', '))),
+      kv('Printed', p ? esc(scanVer(p)) : ''),
+      kv('Paid', p ? (p.status === 'paid' ? esc(money(Number(p.price) || 0)) : p.status === 'free' ? 'Free (no payment needed)' : 'Refunded - print could not start') : ''),
+      kv('Ended', esc({ back: 'Guest pressed BACK on the preview', 'timed out': 'Preview timed out (guest walked away)', cancelled: 'Cancelled on screen' }[v.ended_by] || '')),
+      kv('Message shown', esc(v.error || '')),
+      kv('Time at the kiosk', v.seconds != null ? (v.seconds < 90 ? Math.round(v.seconds) + ' s' : esc(fmtDuration(v.seconds / 60))) : ''),
+      kv('Scan file', esc(v.file || '')),
+    ].join('');
+    const pics = scanPicsHtml(v);
+    return `<details class="scan ${oTone}" data-scan="${esc(v.id || v.at)}" ${scanOpen.has(v.id || v.at) ? 'open' : ''}>
+      <summary><span class="log-t">${esc(fmtDT(new Date(v.at)))}</span>
+        <span class="scan-b"><b>${esc(scanMatchText(v))}</b><span>${esc(summary)}</span></span>
+        <span class="scan-o ${oTone}">${esc(oText)}</span></summary>
+      ${pics}<div class="scan-d">${details}</div></details>`;
+  };
+  return `
+    <section class="panel">
+      <div class="chart-head"><h2>Scans</h2><div class="seg" role="group" aria-label="Period">${[[1, 'Today'], [7, '7 days'], [30, '30 days']].map(([d, t]) => `<button type="button" data-scan-range="${d}" class="${scanRange === d ? 'on' : ''}">${t}</button>`).join('')}</div></div>
+      <div class="facts scan-facts">
+        ${fact('Scans', n)}
+        ${fact('Matched to a session', cnt(v => scanMatchGroup(v) === 'matched'), pc(cnt(v => scanMatchGroup(v) === 'matched'), n) + ' of scans')}
+        ${fact('Recognised booth', cnt(v => scanMatchGroup(v) === 'recognised'))}
+        ${fact('Not matched', cnt(v => scanMatchGroup(v) === 'none'))}
+        ${fact('Printed', printed, pc(printed, n) + ' of scans · ' + paid + ' paid')}
+        ${fact("Saw the preview but didn't buy", cnt(v => v.outcome === 'no_sale'), pc(cnt(v => v.outcome === 'no_sale'), offered) + ' of previews')}
+        ${fact('Picked A / B', chosenA + ' / ' + chosenB)}
+        ${fact('Problems', cnt(v => ['error', 'declined', 'refunded'].includes(v.outcome)))}
+      </div>
+    </section>
+    <section class="panel">
+      <div class="chart-head"><h2>Every scan</h2><div class="seg" role="group" aria-label="Filter the scans">${SCAN_FILTERS.map(([k, t]) => `<button type="button" data-scan-f="${k}" class="${scanFilter === k ? 'on' : ''}">${t}</button>`).join('')}</div></div>
+      <div class="logs">${list.map(row).join('') || `<div class="no-data">${all.length ? 'No scans match this filter.' : 'No scans logged yet. Scans are logged from kiosk version 1.29.0.'}</div>`}</div>
+      ${all.length >= scanMax ? `<div class="save-row"><button type="button" class="btn-sm" id="bp-more-scans">Load older scans</button></div>` : ''}
+      <p class="help" style="margin:10px 0 0">Tap a scan for everything about it. <b>Matched</b> means the strip was found among the booth sessions (or a receipt was scanned), so the print was remade from the original photos. <b>Recognised</b> means it wasn't found but its design looks like one of your booths, so that booth's layout could be used.</p>
+    </section>`;
+}
+// Pictures of a scan: thumbnails (kept 30 days) and, on request, the full-size files (kept 7 days).
+const scanPics = {};      // visit id -> { thumbs: {scan, A, B}, full: {scan, A, B}, busy, note }
+const PIC_NAMES = [['scan', 'Scan'], ['A', 'Print A'], ['B', 'Print B']];
+async function loadScanPics(v, force){
+  const id = v.id; if(!id || !bpData) return;
+  if(scanPics[id] && !force) return;
+  const P = scanPics[id] = Object.assign(scanPics[id] || {}, { loading: true });
+  const base = bpData.b.id + '/' + id + '/';
+  const names = PIC_NAMES.map(x => x[0]);
+  const paths = [...names.map(n => base + n + '.jpg'), ...names.map(n => base + 'full_' + n + '.jpg')];
+  try {
+    const { data } = await sb.storage.from('kiosk-scans').createSignedUrls(paths, 3600);
+    P.thumbs = {}; P.full = {};
+    (data || []).forEach((d, i) => { if(d && d.signedUrl && !d.error){ const n = names[i % 3]; (i < 3 ? P.thumbs : P.full)[n] = d.signedUrl; } });
+  } catch(e){ P.thumbs = P.thumbs || {}; P.full = P.full || {}; }
+  P.loading = false;
+  bpHtml = {}; drawBoothBody();
+}
+function scanPicsHtml(v){
+  if(!(v.thumbs || []).length) return '';
+  const P = scanPics[v.id];
+  const ver = k => (v.versions || []).find(x => x.key === k);
+  const cap = (n, t) => n === 'scan' ? t : t + (ver(n) && ver(n).label ? ' · ' + ver(n).label : '') + (v.printed && v.printed.key === n ? ' · printed' : '');
+  const tiles = PIC_NAMES.filter(([n]) => v.thumbs.includes(n)).map(([n, t]) => {
+    const src = P && P.thumbs && P.thumbs[n], full = P && P.full && P.full[n];
+    return `<figure class="pic">${src ? `<a href="${esc(full || src)}" target="_blank" rel="noopener" data-pic="${esc(full || src)}"><img src="${esc(src)}" alt="${esc(cap(n, t))}" loading="lazy"/></a>`
+      : `<div class="pic-wait">${P && !P.loading ? 'Not sent yet' : 'Loading…'}</div>`}<figcaption>${esc(cap(n, t))}${full ? ' · <b>full size</b>' : ''}</figcaption></figure>`;
+  }).join('');
+  const hasFull = P && P.full && Object.keys(P.full).length;
+  const old = Date.now() - new Date(v.at) > 30 * 86400000;
+  const btn = hasFull ? `<span class="pic-note">Full size ready: tap a picture to open it. Kept for 7 days.</span>`
+    : P && P.busy ? `<span class="pic-note">${esc(P.note || 'Asking the kiosk for the full-size files…')}</span>`
+    : `<button type="button" class="btn-sm" data-full="${esc(v.id)}">Get full size</button>${P && P.note ? `<span class="pic-note">${esc(P.note)}</span>` : ''}`;
+  return `<div class="pics">${old ? '<div class="pic-note">Pictures are deleted after 30 days.</div>' : `<div class="pic-row">${tiles}</div><div class="pic-act">${btn}</div>`}</div>`;
+}
+async function askFullSize(visit){
+  const v = (bpData.visits || []).find(x => x.id === visit); if(!v) return;
+  const P = scanPics[visit] = scanPics[visit] || {};
+  P.busy = true; P.note = 'Asking the kiosk for the full-size files…'; bpHtml = {}; drawBoothBody();
+  const { data: cmdId, error } = await sb.rpc('queue_command', { p_booth_id: bpData.b.id, p_kind: 'scan_full', p_args: { visit } });
+  if(error){ P.busy = false; P.note = error.message; bpHtml = {}; drawBoothBody(); return; }
+  for(let i = 0; i < 100; i++){          // up to 5 minutes
+    await new Promise(r => setTimeout(r, 3000));
+    const { data } = await sb.from('booth_commands').select('status, result').eq('id', cmdId).maybeSingle();
+    if(data && data.status === 'running'){ P.note = 'The kiosk is sending the files…'; bpHtml = {}; drawBoothBody(); }
+    if(data && ['done', 'failed', 'expired'].includes(data.status)){
+      P.busy = false;
+      P.note = data.status === 'done' ? '' : (data.result || (data.status === 'expired' ? 'The kiosk did not pick this up - is it online?' : 'The kiosk could not send them'));
+      await loadScanPics(v, true);
+      return;
+    }
+  }
+  P.busy = false; P.note = 'No answer from the kiosk'; bpHtml = {}; drawBoothBody();
+}
+function picViewer(url){
+  const el = document.createElement('div');
+  el.className = 'pic-view';
+  el.innerHTML = `<img src="${esc(url)}" alt="Scan picture"/><div class="pic-view-bar"><a href="${esc(url)}" target="_blank" rel="noopener">Open in a new tab</a><button type="button">Close</button></div>`;
+  el.onclick = e => { if(e.target === el || e.target.tagName === 'BUTTON') el.remove(); };
+  document.body.appendChild(el);
+}
+function wireBpScans(host){
+  host.querySelectorAll('[data-full]').forEach(btn => btn.onclick = () => askFullSize(btn.dataset.full));
+  host.querySelectorAll('[data-pic]').forEach(a => a.onclick = e => { e.preventDefault(); picViewer(a.dataset.pic); });
+  host.querySelectorAll('details[data-scan][open]').forEach(d => { const v = (bpData.visits || []).find(x => (x.id || x.at) === d.dataset.scan); if(v) loadScanPics(v); });
+  host.querySelectorAll('[data-scan-f]').forEach(btn => btn.onclick = () => { scanFilter = btn.dataset.scanF; bpHtml = {}; drawBoothBody(); });
+  host.querySelectorAll('[data-scan-range]').forEach(btn => btn.onclick = () => { scanRange = Number(btn.dataset.scanRange); bpHtml = {}; drawBoothBody(); });
+  host.querySelectorAll('details[data-scan]').forEach(d => d.addEventListener('toggle', () => {
+    if(d.open){ scanOpen.add(d.dataset.scan); const v = (bpData.visits || []).find(x => (x.id || x.at) === d.dataset.scan); if(v) loadScanPics(v); }
+    else scanOpen.delete(d.dataset.scan);
+  }));
+  const mo = host.querySelector('#bp-more-scans');
+  if(mo) mo.onclick = async () => { scanMax += 300; mo.disabled = true; bpData.visits = await loadScanVisits(bpId, scanMax); bpData.visitsAt = Date.now(); bpHtml = {}; drawBoothBody(); };
 }
 
 
@@ -3054,7 +3266,7 @@ let showTable = false, monthTable = false;
 async function loadStatsRows(since){
   let all = [], from = 0;
   for(;;){
-    const { data, error } = await sb.from('daily_stats').select('booth_id, day, sessions, prints').gte('day', since).order('day').order('booth_id').range(from, from + 999);
+    const { data, error } = await sb.from('daily_stats').select('booth_id, day, sessions, prints, scans').gte('day', since).order('day').order('booth_id').range(from, from + 999);
     if(error) throw error;
     all = all.concat(data);
     if(data.length < 1000) break;
@@ -3069,7 +3281,7 @@ function computeRange(rows, booths, [f, t], bucket, refunds, excludeFree){
   const end = t > today ? today : t;
   const byKey = new Map(rows.map(r => [r.booth_id + '|' + r.day, r]));
   const per = {}, buckets = new Map();
-  const zero = () => ({ sessions: 0, prints: 0, sales: 0, printCost: 0, fees: 0, running: 0, costs: 0, refunds: 0, refundCount: 0, profit: 0 });
+  const zero = () => ({ sessions: 0, prints: 0, scans: 0, sales: 0, printCost: 0, fees: 0, running: 0, costs: 0, refunds: 0, refundCount: 0, profit: 0 });
   const add = (o, x) => { for(const k in x) o[k] += x[k]; };
   let missing = false;
   for(const b of booths){
@@ -3080,10 +3292,10 @@ function computeRange(rows, booths, [f, t], bucket, refunds, excludeFree){
     per[b.id] = zero();
     for(let d = f; d <= end; d = addDays(d, 1)){
       const r = byKey.get(b.id + '|' + d);
-      const sessions = r ? r.sessions : 0, prints = r ? r.prints : 0;
+      const sessions = r ? r.sessions : 0, prints = r ? r.prints : 0, scans = r ? (r.scans || 0) : 0;
       const sales = sessions * price, printCost = prints * cpp, fees = sales * fee / 100;
       const running = (d >= startDay || r) ? monthly / monthDays(d) : 0;
-      const x = { sessions, prints, sales, printCost, fees, running, costs: printCost + fees + running, profit: sales - (printCost + fees + running) };
+      const x = { sessions, prints, scans, sales, printCost, fees, running, costs: printCost + fees + running, profit: sales - (printCost + fees + running) };
       add(per[b.id], x);
       if(excludeFree && m.free === true) x.sessions = 0;   // free booths keep their own figures but are left out of the totals
       const key = bucket === 'month' ? d.slice(0, 7) : d;
