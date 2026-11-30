@@ -2870,6 +2870,14 @@ function drawSettings(){
       <p class="help" style="margin-top:6px">Always asked: which booth (set by the QR code) and the customer's email.</p>
       <div class="save-row"><button class="btn-primary" id="sf-save">Save form</button><a class="btn-sm" style="text-decoration:none" href="${esc(reportLink(''))}" target="_blank" rel="noopener">Preview form</a><span class="save-msg" id="msg-sf"></span></div>
     </section>
+    <section class="panel" id="p-questions" data-stab="support">
+      <h2>Custom questions</h2>
+      <p class="help">Extra questions on the support form. Choose who sees each one: the giant strip kiosk only, the photobooths only, or everyone. The form works it out from the booth the customer picks or scans.</p>
+      <div id="cq-list"></div>
+      <div class="save-row" style="margin-top:8px"><button class="btn-sm" id="cq-add">Add a question</button></div>
+      <label class="fld" style="margin-top:14px"><span>Kiosk "What happened?" choices (optional, one per line)</span><textarea id="cq-kiosk" maxlength="2000" placeholder="Leave empty to use the same choices as the photobooths">${esc(((supportForm.kiosk_issues) || []).join('\n'))}</textarea></label>
+      <div class="save-row"><button class="btn-primary" id="cq-save">Save questions</button><span class="save-msg" id="msg-cq"></span></div>
+    </section>
 
     <section class="panel" id="p-email" data-stab="support">
       <h2>Reply emails</h2>
@@ -3147,6 +3155,41 @@ function wireSettings(booths, targets){
     if(error){ msg('msg-sf', error.message, true); return; }
     issuesDraft = issues; drawIssues(); supportForm = { issues, intro: $('sf-intro').value, ask_when: $('sf-when').checked, ask_more: $('sf-more').checked };
     msg('msg-sf', 'Saved. The form is updated.');
+  };
+
+  // custom questions
+  let cqDraft = (Array.isArray(supportForm.questions) ? supportForm.questions : []).map(q => ({ ...q, optText: (q.options || []).join(', ') }));
+  const drawCq = () => {
+    const box = $('cq-list'); if(!box) return;
+    box.innerHTML = cqDraft.length ? cqDraft.map((q, i) => `<div class="issue-row" style="flex-wrap:wrap;align-items:center">
+      <input type="text" maxlength="200" value="${esc(q.text || '')}" data-cq="text" data-i="${i}" placeholder="Question" aria-label="Question ${i + 1}" style="flex:1 1 100%"/>
+      <select data-cq="scope" data-i="${i}" aria-label="Who sees it"><option value="kiosk" ${q.scope === 'kiosk' ? 'selected' : ''}>Giant strip kiosk only</option><option value="booth" ${q.scope === 'booth' ? 'selected' : ''}>Photobooths only</option><option value="all" ${q.scope === 'all' ? 'selected' : ''}>Everyone</option></select>
+      <select data-cq="type" data-i="${i}" aria-label="Answer type"><option value="short" ${q.type === 'short' ? 'selected' : ''}>Short answer</option><option value="long" ${q.type === 'long' ? 'selected' : ''}>Paragraph</option><option value="choice" ${q.type === 'choice' ? 'selected' : ''}>Pick one</option></select>
+      <label class="sw"><input type="checkbox" data-cq="required" data-i="${i}" ${q.required ? 'checked' : ''}/> Required</label>
+      <button class="btn-sm" data-cqrm="${i}">Remove</button>
+      ${q.type === 'choice' ? `<input type="text" data-cq="optText" data-i="${i}" value="${esc(q.optText || '')}" placeholder="Choices, separated by commas" style="flex:1 1 100%"/>` : ''}
+    </div>`).join('') : '<p class="help">No custom questions yet.</p>';
+    box.querySelectorAll('[data-cq]').forEach(el => el.onchange = el.oninput = () => {
+      const q = cqDraft[+el.dataset.i], k = el.dataset.cq;
+      q[k] = el.type === 'checkbox' ? el.checked : el.value;
+      if(k === 'type') drawCq();
+    });
+    box.querySelectorAll('[data-cqrm]').forEach(b => b.onclick = () => { cqDraft.splice(+b.dataset.cqrm, 1); drawCq(); });
+  };
+  drawCq();
+  if($('cq-add')) $('cq-add').onclick = () => { cqDraft.push({ text: '', type: 'short', scope: 'kiosk', required: false, optText: '' }); drawCq(); const ins = $('cq-list').querySelectorAll('input[data-cq=text]'); ins[ins.length - 1].focus(); };
+  if($('cq-save')) $('cq-save').onclick = async () => {
+    const questions = cqDraft.filter(q => (q.text || '').trim()).map(q => ({ id: q.id, text: q.text.trim(), type: q.type, scope: q.scope, required: !!q.required,
+      options: q.type === 'choice' ? String(q.optText || '').split(/[,\n]/).map(x => x.trim()).filter(Boolean) : [] }));
+    const kiosk_issues = $('cq-kiosk').value.split('\n').map(x => x.trim()).filter(Boolean);
+    $('cq-save').disabled = true;
+    const { error } = await sb.rpc('save_support_questions', { p_questions: questions, p_kiosk_issues: kiosk_issues });
+    $('cq-save').disabled = false;
+    if(error){ msg('msg-cq', error.message, true); return; }
+    const r = await sb.from('support_settings').select('*').maybeSingle();
+    if(!r.error && r.data) supportForm = r.data;
+    cqDraft = (supportForm.questions || []).map(q => ({ ...q, optText: (q.options || []).join(', ') })); drawCq();
+    msg('msg-cq', 'Saved. The form is updated.');
   };
 
   // reply emails
@@ -3646,8 +3689,8 @@ function emailSettings(){ return { ...EMAIL_DEFAULTS, ...((supportForm && suppor
 function fillEmail(tpl, r, booth){
   const d = new Date(r.used_at);
   const vals = { booth: booth ? booth.name : 'the photobooth', location: (booth && booth.location) || '', issue: r.issue || '', when: dayTime(r.used_at),
-    date: d.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }), time: d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }), details: r.details || '' };
-  return String(tpl || '').replace(/\{(booth|location|issue|when|date|time|details)\}/g, (_, k) => vals[k]);
+    date: d.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }), time: d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }), details: r.details || '', answers: Array.isArray(r.answers) ? r.answers.map(a => `${a.q}: ${a.a}`).join('\n') : '' };
+  return String(tpl || '').replace(/\{(booth|location|issue|when|date|time|details|answers)\}/g, (_, k) => vals[k]);
 }
 function replyLink(r, booth){
   const E = emailSettings(), su = encodeURIComponent(fillEmail(E.subject, r, booth)), bo = encodeURIComponent(fillEmail(E.body, r, booth)), to = encodeURIComponent(r.email);
@@ -3666,6 +3709,7 @@ function supportCard(r, boothName, booth){
       <span class="pill ${r.status === 'new' ? 'alert' : (r.status === 'contacted' ? 'ok' : 'off')}">${esc((SUPPORT_STATUS.find(s => s[0] === r.status) || [0, r.status])[1])}</span>
     </div>
     ${r.details ? `<div class="rep-details">${esc(r.details)}</div>` : ''}
+    ${Array.isArray(r.answers) && r.answers.length ? `<div class="rep-details">${r.answers.map(a => `<div><b>${esc(a.q)}</b><br>${esc(a.a)}</div>`).join('<div style="height:6px"></div>')}</div>` : ''}
     <div class="rep-contact"><a class="btn-sm" href="${esc(replyLink(r, booth || { name: boothName }))}" ${emailSettings().client === 'mailto' ? '' : 'target="_blank" rel="noopener"'}>Email ${esc(r.email)}</a></div>
     <details class="rep-ctx"><summary>What BoothWatch saw</summary><div class="ctx">${supportContext(r)}</div></details>
     <div class="rep-edit">

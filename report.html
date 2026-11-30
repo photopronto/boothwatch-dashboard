@@ -67,6 +67,8 @@
         <div id="other-box" hidden style="margin-top:10px"><textarea id="other" maxlength="500" placeholder="Please tell us what happened"></textarea></div>
       </fieldset>
 
+      <div id="q-box"></div>
+
       <fieldset id="when-box">
         <legend>When did you use the photobooth? <span class="req">*</span></legend>
         <div class="row"><input type="date" id="date" aria-label="Date"/><input type="time" id="time" aria-label="Time"/></div>
@@ -101,6 +103,7 @@ const CONFIG = {
   SUPABASE_URL: "https://mfsxkomjbhlvufgosrtp.supabase.co",
   SUPABASE_ANON_KEY: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im1mc3hrb21qYmhsdnVmZ29zcnRwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTE0ODI4NjYsImV4cCI6MjEwNzA1ODg2Nn0.GpoF2YbXOmHrMaPnES8aVp87l-yJ8Ri6qFTYdSQxVd4",
 };
+let QUESTIONS = [], KIOSK_ISSUES = [], BASE_ISSUES = null;
 let ISSUES = [
   "Payment was taken but nothing happened",
   "Photos were taken but no picture came out",
@@ -123,6 +126,27 @@ function drawIssues(){
 }
 drawIssues();
 
+// The booth chosen decides which custom questions (and which "what happened" choices) are shown.
+const isKioskBooth = id => !!(booths.find(b => b.id === id) || {}).kiosk;
+function currentBooth(){ const sel = $('booth-select'); return sel ? sel.value : boothId; }
+function drawQuestions(){
+  const kiosk = isKioskBooth(currentBooth());
+  const keep = {};
+  document.querySelectorAll('[data-qid]').forEach(el => { keep[el.dataset.qid] = el.value; });
+  const list = QUESTIONS.filter(q => q.scope === 'all' || (q.scope === 'kiosk' && kiosk) || (q.scope === 'booth' && !kiosk));
+  $('q-box').innerHTML = list.map(q => {
+    const lab = `${esc(q.text)}${q.required ? ' <span class="req">*</span>' : ''}`;
+    let f;
+    if(q.type === 'long') f = `<textarea data-qid="${esc(q.id)}" maxlength="1000"></textarea>`;
+    else if(q.type === 'choice') f = `<select data-qid="${esc(q.id)}"><option value="">Choose…</option>${(q.options || []).map(o => `<option>${esc(o)}</option>`).join('')}</select>`;
+    else f = `<input type="text" data-qid="${esc(q.id)}" maxlength="300"/>`;
+    return `<fieldset><label class="q">${lab}</label>${f}</fieldset>`;
+  }).join('');
+  document.querySelectorAll('[data-qid]').forEach(el => { if(keep[el.dataset.qid] != null) el.value = keep[el.dataset.qid]; });
+  const want = (kiosk && KIOSK_ISSUES.length) ? KIOSK_ISSUES : BASE_ISSUES;
+  if(want && want !== ISSUES){ ISSUES = want; drawIssues(); $('other-box').hidden = true; }
+}
+
 let askWhen = true;
 const now = new Date();
 $('date').value = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
@@ -140,7 +164,11 @@ $('time').value = `${pad(now.getHours())}:${pad(now.getMinutes())}`;
   }
   form = form || {};
   booths = form.booths || [];
-  if(Array.isArray(form.issues) && form.issues.length){ ISSUES = form.issues; drawIssues(); }
+  if(Array.isArray(form.issues) && form.issues.length){ ISSUES = form.issues; }
+  BASE_ISSUES = ISSUES;
+  QUESTIONS = Array.isArray(form.questions) ? form.questions : [];
+  KIOSK_ISSUES = Array.isArray(form.kiosk_issues) ? form.kiosk_issues : [];
+  drawIssues();
   if(form.intro) $('intro').textContent = form.intro;
   if(form.ask_when === false){ askWhen = false; $('when-box').hidden = true; }
   if(form.ask_more === false){ $('more-box').hidden = true; }
@@ -151,9 +179,11 @@ $('time').value = `${pad(now.getHours())}:${pad(now.getMinutes())}`;
     $('booth-pick').innerHTML = `<select id="booth-select" aria-label="Photobooth">
       ${boothId ? '' : '<option value="">Choose a photobooth…</option>'}
       ${booths.map(b => `<option value="${esc(b.id)}" ${b.id === boothId ? 'selected' : ''}>${esc(b.name)}</option>`).join('')}</select>`;
+    $('booth-select').onchange = drawQuestions;
   } else {
     $('booth-pick').innerHTML = '<div class="err">Sorry, the booth list could not be loaded. Please try again in a moment, or email hello@photopronto.co.uk.</div>';
   }
+  drawQuestions();
 })();
 
 function showErr(msg){ const e = $('err'); e.textContent = msg; e.hidden = !msg; if(msg) e.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
@@ -172,10 +202,18 @@ $('f').addEventListener('submit', async ev => {
   const used = askWhen ? new Date(`${$('date').value}T${$('time').value}`) : new Date();
   if(isNaN(used)) return showErr('Please check the date and time.');
   const details = [issue === 'Other' ? $('other').value.trim() : '', $('more').value.trim()].filter(Boolean).join('\n\n');
-  $('send').disabled = true; $('send').textContent = 'Sending…';
-  const { data, error } = await sb.rpc('submit_support_report', {
+  const answers = {};
+  for(const el of document.querySelectorAll('[data-qid]')){
+    const v = el.value.trim(), q = QUESTIONS.find(x => x.id === el.dataset.qid);
+    if(!v && q && q.required) return showErr('Please answer: ' + q.text);
+    if(v) answers[el.dataset.qid] = v;
+  }
+  const args = {
     p_booth: booth, p_issue: issue, p_details: details, p_email: email,
-    p_used_at: used.toISOString(), p_website: $('website').value });
+    p_used_at: used.toISOString(), p_website: $('website').value };
+  if(Object.keys(answers).length) args.p_answers = answers;
+  $('send').disabled = true; $('send').textContent = 'Sending…';
+  const { data, error } = await sb.rpc('submit_support_report', args);
   if(error){
     $('send').disabled = false; $('send').textContent = 'Send report';
     return showErr(error.message || 'Sorry, that did not send. Please try again.');
