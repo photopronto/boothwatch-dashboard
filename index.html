@@ -2382,6 +2382,7 @@ function bpScansHtml(){
       kv('Event', esc(v.event || '')),
       kv('Session taken', esc(sessAt)),
       kv('Match agreement', v.agreement != null ? v.agreement + '%' : ''),
+      kv('Waited for the booth to upload', v.waited != null ? v.waited + ' s' : ''),
       kv('Looks like booth', esc(v.recognised_booth || '')),
       kv('Photos made from', esc({ originals: 'The camera originals', originals_raw: 'The camera originals (not lined up)', print_frames: 'Cut out of the booth print', print: 'The booth print as it is' }[v.built_from] || v.built_from || '')),
       kv('Photo look', esc(!v.look ? '' : v.look === 'match' ? 'Matched to the strip (no filter)' : v.look === 'original' ? 'As the camera took it' : v.look.startsWith('filter:') ? 'Breeze filter: ' + v.look.slice(7) : v.look)),
