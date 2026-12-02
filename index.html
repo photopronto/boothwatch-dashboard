@@ -2596,9 +2596,9 @@ function drawBoothSettings(host, b){
       <div class="save-row"><button class="btn-primary" id="bs-save-hours">Save opening hours</button><span class="save-msg" id="bs-msg-hours"></span></div>
     </section>
 
-    <section class="panel"${hide}>
+    <section class="panel">
       <h2>Scheduled shutdown</h2>
-      <div class="set-row"><div><div class="name">Switch the PC off by itself</div><div class="desc">The agent shuts Windows down at the time you set for each day, when the booth is not mid-session (it waits up to 10 minutes). Turning the PC back on is done in its BIOS (a power-on alarm), so enter that time too: alerts then stay quiet until 10 minutes after it, and the gap is not logged as an outage.</div></div><div class="set-ctl"><label class="sw"><input type="checkbox" id="bs-pw-on" ${pw.on ? 'checked' : ''}/> On</label></div></div>
+      <div class="set-row"><div><div class="name">Switch the PC off by itself</div><div class="desc">${K ? 'The kiosk shuts Windows down at the time you set for each day, when nobody is using it (it waits up to 10 minutes, and never stops a print part-way).' : 'The agent shuts Windows down at the time you set for each day, when the booth is not mid-session (it waits up to 10 minutes).'} Turning the PC back on is done in its BIOS (a power-on alarm), so enter that time too: alerts then stay quiet until 10 minutes after it, and the gap is not logged as an outage.</div></div><div class="set-ctl"><label class="sw"><input type="checkbox" id="bs-pw-on" ${pw.on ? 'checked' : ''}/> On</label></div></div>
       <div id="bs-pw-week" ${pw.on ? '' : 'style="opacity:.4;pointer-events:none"'}>
         <div class="week">${pdays}</div>
         <div class="save-row" style="margin-top:12px"><button class="btn-sm" id="bs-pw-copy">Copy Monday to every day</button></div>
