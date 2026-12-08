@@ -717,6 +717,14 @@
   .pic-view{ position:fixed; inset:0; z-index:1000; background: rgba(10,10,11,.88); display:flex; flex-direction:column; align-items:center; justify-content:center; gap:12px; padding:20px; }
   .pic-view img{ max-width:100%; max-height:calc(100vh - 90px); object-fit:contain; background:#fff; }
   .pic-view-bar{ display:flex; gap:12px; align-items:center; }
+  .klog-list{ display:flex; flex-direction:column; gap:6px; margin-top:10px; }
+  .klog-row{ display:flex; gap:10px; align-items:center; flex-wrap:wrap; font-size:14px; }
+  .klog-row .muted{ color: var(--muted, #888); }
+  .klog-view{ position:fixed; inset:0; z-index:1000; background: var(--bg, #fff); display:flex; flex-direction:column; }
+  .klog-bar{ display:flex; gap:10px; align-items:center; flex-wrap:wrap; padding:12px 16px; border-bottom:1px solid var(--line, #ddd); }
+  .klog-bar input[type=search]{ flex:1; min-width:160px; padding:8px 10px; border-radius:8px; border:1px solid var(--line, #ccc); font:inherit; }
+  .klog-text{ flex:1; overflow:auto; margin:0; padding:12px 16px; font:12px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space:pre-wrap; word-break:break-word; }
+  .klog-text .e{ color:#d33; } .klog-text .w{ color:#b7791f; }
   .pic-view-bar a, .pic-view-bar button{ color:#fff; background: rgba(255,255,255,.14); border:0; border-radius:999px; padding:8px 16px; font:inherit; font-size:13px; text-decoration:none; cursor:pointer; }
   .fact-sub{ display:block; font-style:normal; color: var(--muted); font-size:11.5px; font-weight:500; margin-top:3px; }
   @media (max-width: 640px){ .scan summary{ grid-template-columns: 1fr auto; } .scan summary .log-t{ grid-column: 1 / -1; }
@@ -1321,7 +1329,7 @@ function boothParts(b){
         </div>`).join('');
 
   const waiting = waitingShots.has(b.id);
-  const cmdNames = { restart_pc: 'Restart PC', restart_program: c => 'Restart ' + ((c.args && c.args.program) || 'program'), read_paper: 'Read paper left', reconnect_reader: 'Reconnect card reader', scan_full: 'Send full-size scan pictures' };
+  const cmdNames = { restart_pc: 'Restart PC', restart_program: c => 'Restart ' + ((c.args && c.args.program) || 'program'), read_paper: 'Read paper left', reconnect_reader: 'Reconnect card reader', scan_full: 'Send full-size scan pictures', send_log: 'Send the kiosk log' };
   let cmdLine = '';
   if(cmd){
     const label = typeof cmdNames[cmd.kind] === 'function' ? cmdNames[cmd.kind](cmd) : (cmdNames[cmd.kind] || cmd.kind);
@@ -2243,7 +2251,7 @@ function wireBpOverview(host){
 
 // ── Logs tab ──
 const fmtDT = d => d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }) + ', ' + d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-const CMD_NAMES = { restart_pc: 'Restart PC', restart_program: c => 'Restart ' + ((c.args && c.args.program) || 'program'), read_paper: 'Read paper now', reconnect_reader: 'Reconnect card reader', scan_full: 'Send full-size scan pictures' };
+const CMD_NAMES = { restart_pc: 'Restart PC', restart_program: c => 'Restart ' + ((c.args && c.args.program) || 'program'), read_paper: 'Read paper now', reconnect_reader: 'Reconnect card reader', scan_full: 'Send full-size scan pictures', send_log: 'Send the kiosk log' };
 function bpLogEntries(){
   const { b, history } = bpData, h = history || { alerts: [], outages: [], commands: [], reports: [], events: [] }, out = [];
   for(const a of h.alerts){
@@ -2319,13 +2327,108 @@ function bpLogsHtml(){
       </div>
       <p class="help" style="margin:10px 0 0">Uptime is the share of the last 30 days without an unplanned outage (planned closures and time outside opening hours do not count against it). Offline alerts follow your alert delay and opening hours. Unplanned outages are logged by the booth when it comes back and say why (power, Windows restart, network and so on); planned closures are left out.</p>
     </section>
+    ${isKiosk(b) ? kioskLogPanel() : ''}
     <section class="panel">
       <div class="chart-head"><h2>Log</h2><div class="seg" role="group" aria-label="Filter the log">${LOG_TYPES.map(([k, n]) => `<button type="button" data-log-f="${k}" class="${bpFilter === k ? 'on' : ''}">${n}</button>`).join('')}</div></div>
       <div class="logs">${rows || '<div class="no-data">Nothing logged yet.</div>'}</div>
       ${list.length > bpLogMax ? `<div class="save-row"><button type="button" class="btn-sm" id="bp-more-log">Show more (${list.length - bpLogMax} older)</button></div>` : ''}
     </section>`;
 }
+// ── The kiosk's own log (sent on request; kept 14 days, the newest 20) ──
+let klog = { list: null, busy: false, note: '', hours: 3, boothId: null };
+function kioskLogPanel(){
+  const b = bpData.b;
+  if(klog.boothId !== b.id){ klog = { list: null, busy: false, note: '', hours: 3, boothId: b.id }; loadKioskLogs(); }
+  const opts = [[1, 'Last hour'], [3, 'Last 3 hours'], [12, 'Last 12 hours'], [24, 'Last 24 hours']];
+  const rows = (klog.list || []).map(l => `<div class="klog-row"><b>${esc(fmtDT(new Date(l.created_at)))}</b>
+      <span class="muted">${esc(l.lines != null ? fmtInt(l.lines) + ' lines' : '')}${l.from_at ? ' · ' + esc(l.from_at.slice(11, 16)) + '–' + esc((l.to_at || '').slice(11, 16)) : ''}</span>
+      <button type="button" class="btn-sm" data-klog="${l.id}">View</button><button type="button" class="btn-sm" data-klog-dl="${l.id}">Download</button></div>`).join('');
+  return `<section class="panel">
+      <h2>Kiosk log</h2>
+      <p class="help" style="margin:0 0 10px">The kiosk's own detailed log: every scan, match, print, payment and problem. Ask for it when something odd happened; it's sent straight away if the kiosk is online. Kept here for 14 days.</p>
+      <div class="klog-row"><select id="klog-hours">${opts.map(([h, n]) => `<option value="${h}"${klog.hours === h ? ' selected' : ''}>${n}</option>`).join('')}</select>
+        <button type="button" class="btn-sm" id="klog-get"${klog.busy ? ' disabled' : ''}>${klog.busy ? 'Asking the kiosk…' : 'Get the log'}</button>
+        ${klog.note ? `<span class="muted">${esc(klog.note)}</span>` : ''}</div>
+      <div class="klog-list">${klog.list === null ? '<div class="muted">Loading…</div>' : rows || '<div class="muted">No logs fetched yet.</div>'}</div>
+    </section>`;
+}
+async function loadKioskLogs(){
+  const id = bpData.b.id;
+  const { data } = await sb.from('kiosk_logs').select('id, created_at, lines, from_at, to_at').eq('booth_id', id).order('created_at', { ascending: false }).limit(20);
+  if(klog.boothId !== id) return;
+  klog.list = data || []; bpHtml = {}; drawBoothBody();
+}
+async function askKioskLog(){
+  const b = bpData.b;
+  klog.busy = true; klog.note = ''; bpHtml = {}; drawBoothBody();
+  const { data: cmdId, error } = await sb.rpc('queue_command', { p_booth_id: b.id, p_kind: 'send_log', p_args: { hours: klog.hours } });
+  if(error){ klog.busy = false; klog.note = error.message; bpHtml = {}; drawBoothBody(); return; }
+  for(let i = 0; i < 60; i++){            // up to 3 minutes
+    await new Promise(r => setTimeout(r, 3000));
+    const { data } = await sb.from('booth_commands').select('status, result').eq('id', cmdId).maybeSingle();
+    if(data && ['done', 'failed', 'expired'].includes(data.status)){
+      klog.busy = false;
+      klog.note = data.status === 'done' ? '' : (data.result || (data.status === 'expired' ? 'The kiosk did not pick this up - is it online?' : 'The kiosk could not send it'));
+      await loadKioskLogs();
+      if(data.status === 'done' && klog.list && klog.list[0]) openKioskLog(klog.list[0].id);
+      return;
+    }
+  }
+  klog.busy = false; klog.note = 'No answer from the kiosk'; bpHtml = {}; drawBoothBody();
+}
+async function kioskLogText(id){
+  const { data, error } = await sb.from('kiosk_logs').select('body, created_at').eq('id', id).maybeSingle();
+  if(error || !data) throw new Error(error ? error.message : 'Log not found');
+  return data;
+}
+async function downloadKioskLog(id){
+  try{
+    const d = await kioskLogText(id);
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([d.body], { type: 'text/plain' }));
+    a.download = 'kiosk-log-' + d.created_at.slice(0, 16).replace(/[:T]/g, '-') + '.txt';
+    a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  }catch(e){ klog.note = e.message; bpHtml = {}; drawBoothBody(); }
+}
+async function openKioskLog(id){
+  let d;
+  try{ d = await kioskLogText(id); }catch(e){ klog.note = e.message; bpHtml = {}; drawBoothBody(); return; }
+  const lines = d.body.split('\n');
+  const el = document.createElement('div');
+  el.className = 'klog-view';
+  el.innerHTML = `<div class="klog-bar"><b>Kiosk log · ${esc(fmtDT(new Date(d.created_at)))}</b>
+      <input type="search" placeholder="Search the log (e.g. strip sensor, originals, payment)"/>
+      <label><input type="checkbox" data-probs/> Problems only</label>
+      <label><input type="checkbox" data-newest checked/> Newest first</label>
+      <span class="muted" data-count></span>
+      <button type="button" class="btn-sm" data-dl>Download</button><button type="button" class="btn-sm" data-close>Close</button></div>
+    <pre class="klog-text"></pre>`;
+  const pre = el.querySelector('pre'), q = el.querySelector('input[type=search]'), probs = el.querySelector('[data-probs]'),
+        newest = el.querySelector('[data-newest]'), count = el.querySelector('[data-count]');
+  const draw = () => {
+    const t = q.value.trim().toLowerCase();
+    let out = lines.filter(l => (!t || l.toLowerCase().includes(t)) && (!probs.checked || / (WARNING|ERROR|CRITICAL) /.test(l) || /^(Traceback|\s)/.test(l)));
+    if(newest.checked) out = out.slice().reverse();
+    count.textContent = fmtInt(out.length) + ' of ' + fmtInt(lines.length) + ' lines';
+    pre.innerHTML = out.slice(0, 5000).map(l => {
+      const c = / (ERROR|CRITICAL) |^Traceback/.test(l) ? 'e' : / WARNING /.test(l) ? 'w' : '';
+      return c ? `<span class="${c}">${esc(l)}</span>` : esc(l);
+    }).join('\n') + (out.length > 5000 ? '\n… (search to narrow it down, or download the whole log)' : '');
+  };
+  let tm; q.oninput = () => { clearTimeout(tm); tm = setTimeout(draw, 150); };
+  probs.onchange = draw; newest.onchange = draw;
+  el.querySelector('[data-close]').onclick = () => el.remove();
+  el.querySelector('[data-dl]').onclick = () => downloadKioskLog(id);
+  document.addEventListener('keydown', function esc_(e){ if(e.key === 'Escape'){ el.remove(); document.removeEventListener('keydown', esc_); } });
+  document.body.appendChild(el);
+  draw(); q.focus();
+}
+
 function wireBpLogs(host){
+  const kh = host.querySelector('#klog-hours'); if(kh) kh.onchange = () => { klog.hours = Number(kh.value); };
+  const kg = host.querySelector('#klog-get'); if(kg) kg.onclick = askKioskLog;
+  host.querySelectorAll('[data-klog]').forEach(btn => btn.onclick = () => openKioskLog(Number(btn.dataset.klog)));
+  host.querySelectorAll('[data-klog-dl]').forEach(btn => btn.onclick = () => downloadKioskLog(Number(btn.dataset.klogDl)));
   host.querySelectorAll('[data-log-f]').forEach(btn => btn.onclick = () => { bpFilter = btn.dataset.logF; bpLogMax = 250; bpHtml = {}; drawBoothBody(); });
   const mo = host.querySelector('#bp-more-log'); if(mo) mo.onclick = () => { bpLogMax += 250; bpHtml = {}; drawBoothBody(); };
 }

@@ -17,6 +17,8 @@
 //     {action:"command_done", id, ok, result}   {action:"screenshot", image}  (JPEG, base64)
 //     {action:"scan_upload", visit, files:["scan","A","B"]}  -> {uploads:[{name, url}]}  (PUT each JPEG):
 //         pictures of a scan for the Scans tab (thumbnails, or full_scan/full_A/full_B on request)
+//     {action:"log_upload", command, lines, from, to, text}  -> the kiosk's log, on request from the
+//         dashboard (kept 14 days, the newest 20)
 //
 //   Daily cleanup (header x-cleanup-key, from a scheduled database job)
 //     {action:"cleanup"}  -> removes sessions older than app_settings.kiosk_retention_days,
@@ -217,6 +219,19 @@ async function scanUpload(k: any, body: any) {
   return json({ uploads });
 }
 
+async function logUpload(k: any, body: any) {
+  const text = String(body.text ?? "");
+  if (!text || text.length > 1500000) return json({ error: "bad log" }, 400);
+  const cmd = Number(body.command);
+  const { data, error } = await db.rpc("kiosk_log_upload", {
+    p_kiosk: k.id, p_command: Number.isInteger(cmd) ? cmd : null,
+    p_lines: Number.isInteger(Number(body.lines)) ? Number(body.lines) : null,
+    p_from: body.from ? String(body.from) : null, p_to: body.to ? String(body.to) : null, p_body: text,
+  });
+  if (error) return json({ error: error.message }, 500);
+  return json({ ok: true, id: data });
+}
+
 async function cleanupScans() {
   let removed = 0;
   for (let round = 0; round < 20; round++) {
@@ -263,7 +278,7 @@ Deno.serve(async (req) => {
       if (!booth) return json({ error: "not allowed" }, 401);
       return action === "begin" ? await begin(booth, body) : await finish(booth, body);
     }
-    if (["list", "get", "heartbeat", "poll", "command_done", "screenshot", "scan_upload"].includes(action)) {
+    if (["list", "get", "heartbeat", "poll", "command_done", "screenshot", "scan_upload", "log_upload"].includes(action)) {
       const k = await kiosk(req);
       if (!k) return json({ error: "not allowed" }, 401);
       if (action === "heartbeat") return await heartbeat(k, body);
@@ -271,6 +286,7 @@ Deno.serve(async (req) => {
       if (action === "command_done") return await commandDone(k, body);
       if (action === "screenshot") return await screenshot(k, body);
       if (action === "scan_upload") return await scanUpload(k, body);
+      if (action === "log_upload") return await logUpload(k, body);
       return action === "list" ? await list(k, body) : await get(k, body);
     }
     if (action === "cleanup") {
