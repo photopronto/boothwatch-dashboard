@@ -2399,7 +2399,7 @@ async function openKioskLog(id){
   el.innerHTML = `<div class="klog-bar"><b>Kiosk log · ${esc(fmtDT(new Date(d.created_at)))}</b>
       <input type="search" placeholder="Search the log (e.g. strip sensor, originals, payment)"/>
       <label><input type="checkbox" data-probs/> Problems only</label>
-      <label><input type="checkbox" data-newest checked/> Newest first</label>
+      <label><input type="checkbox" data-newest/> Newest first</label>
       <span class="muted" data-count></span>
       <button type="button" class="btn-sm" data-dl>Download</button><button type="button" class="btn-sm" data-close>Close</button></div>
     <pre class="klog-text"></pre>`;
@@ -2410,10 +2410,11 @@ async function openKioskLog(id){
     let out = lines.filter(l => (!t || l.toLowerCase().includes(t)) && (!probs.checked || / (WARNING|ERROR|CRITICAL) /.test(l) || /^(Traceback|\s)/.test(l)));
     if(newest.checked) out = out.slice().reverse();
     count.textContent = fmtInt(out.length) + ' of ' + fmtInt(lines.length) + ' lines';
-    pre.innerHTML = out.slice(0, 5000).map(l => {
+    pre.innerHTML = (newest.checked ? out.slice(0, 5000) : out.slice(-5000)).map(l => {
       const c = / (ERROR|CRITICAL) |^Traceback/.test(l) ? 'e' : / WARNING /.test(l) ? 'w' : '';
       return c ? `<span class="${c}">${esc(l)}</span>` : esc(l);
-    }).join('\n') + (out.length > 5000 ? '\n… (search to narrow it down, or download the whole log)' : '');
+    }).join('\n') + (out.length > 5000 ? '\n… (showing the newest 5,000 - search to narrow it down, or download the whole log)' : '');
+    pre.scrollTop = newest.checked ? 0 : pre.scrollHeight;     // start at the newest lines
   };
   let tm; q.oninput = () => { clearTimeout(tm); tm = setTimeout(draw, 150); };
   probs.onchange = draw; newest.onchange = draw;
