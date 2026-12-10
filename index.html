@@ -334,6 +334,7 @@
   .chip .dot{ width:8px; height:8px; border-radius:50%; background: var(--accent); display:inline-block; }
   .chip .dot.alert{ background:#fff; }
   .bad-line{ font-family: var(--mono); font-weight:600; font-size:12px; line-height:1.4; }
+  .chips + .bad-line{ margin-top:12px; }
   .actions{ display:flex; flex-wrap:wrap; gap:8px; }
   .actions button, .controls button, .btn-sm{ background: var(--inner); color: var(--ink); border:1px solid var(--line); border-radius:999px; font-weight:600; font-size:12px; padding: 7px 14px; cursor:pointer; }
   .actions button:hover, .controls button:hover, .btn-sm:hover{ border-color: var(--accent); color: var(--accent); }
@@ -670,7 +671,8 @@
   .bp-now{ display:grid; grid-template-columns: 1fr minmax(220px, 320px); gap:20px; align-items:start; margin-top:12px; }
   .bp-now-main{ min-width:0; }
   .bp-roll-top{ font-size:13px; font-weight:500; color: var(--muted); margin-bottom:8px; }
-  .paper-sizes{ display:flex; gap:18px; flex-wrap:wrap; margin-bottom:10px; }
+  .paper-sizes{ display:flex; gap:24px; flex-wrap:wrap; margin:4px 0 14px; }
+  .bp-roll .roll-bar + .agent-info{ margin-top:12px; line-height:1.6; }
   .paper-size b{ font-size:26px; font-weight:800; color: var(--ink); margin-right:4px; }
   .paper-size span{ font-size:14px; font-weight:600; color: var(--muted); }
   .bp-roll-top b{ color: var(--ink); font-size:20px; font-weight:800; margin-right:2px; }
@@ -1412,7 +1414,7 @@ function boothFrame(b, idx, total){
       <div class="kpis">${kpi(b, 'today', 'Today')}${kpi(b, 'week', 'This week')}</div>
       ${P.chips ? `<div class="chips">${P.chips}</div>` : ''}
       ${P.badLine}
-      <div class="bcard-foot">${isKiosk(b) ? (kioskPaper(b) ? `<span class="${kioskPaper(b).ok ? 'ok' : 'warn'}">${esc(paperSizesText(kioskPaper(b)))} left</span> · ` : '') + esc(kioskSyncText(kioskStatus(b))) : `<span class="${P.rollState}">${P.remaining} prints left</span>`}</div>
+      <div class="bcard-foot">${isKiosk(b) ? (kioskPaper(b) && kioskPaper(b).ok ? `<span class="${kioskPaper(b).ok ? 'ok' : 'warn'}">${esc(paperSizesText(kioskPaper(b)))} left</span> · ` : '') + esc(kioskSyncText(kioskStatus(b))) : `<span class="${P.rollState}">${P.remaining} prints left</span>`}</div>
     ${reorderMode ? '</div>' : '</a>'}`;
 }
 
