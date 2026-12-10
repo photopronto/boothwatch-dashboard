@@ -2497,7 +2497,9 @@ const scanMatchGroup = v => { const m = v.match || 'none'; return m.startsWith('
 const scanPrinted = v => v.printed && v.printed.status !== 'reversed';
 function scanVer(x){ return x ? `${x.key}${x.label ? ' · ' + x.label : ''} — ${x.layout || 'no layout'}${x.size ? ' · ' + x.size : ''}` : '–'; }
 function bpScansHtml(){
-  const all = (bpData.visits || []), since = Date.now() - scanRange * 86400000;
+  // whole days: "Today" starts at midnight, "7 days" is today and the 6 days before it
+  const start = new Date(); start.setHours(0, 0, 0, 0); start.setDate(start.getDate() - (scanRange - 1));
+  const all = (bpData.visits || []), since = start.getTime();
   const inRange = all.filter(v => new Date(v.at) >= since);
   const n = inRange.length, cnt = f => inRange.filter(f).length;
   const printed = cnt(scanPrinted), paid = cnt(v => v.printed && v.printed.status === 'paid');
