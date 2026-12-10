@@ -670,6 +670,10 @@
   .bp-now{ display:grid; grid-template-columns: 1fr minmax(220px, 320px); gap:20px; align-items:start; margin-top:12px; }
   .bp-now-main{ min-width:0; }
   .bp-roll-top{ font-size:13px; font-weight:500; color: var(--muted); margin-bottom:8px; }
+  .paper-sizes{ display:flex; gap:18px; flex-wrap:wrap; margin-bottom:10px; }
+  .paper-size b{ font-size:26px; font-weight:800; color: var(--ink); margin-right:4px; }
+  .paper-size span{ font-size:14px; font-weight:600; color: var(--muted); }
+  .paper-size.low b{ color: var(--warn, #c77700); }
   .bp-roll-top b{ color: var(--ink); font-size:20px; font-weight:800; margin-right:2px; }
   .bp-alerts{ margin-top:14px; display:flex; flex-direction:column; gap:8px; }
   .bp-alert{ background: var(--inner); border-radius:14px; padding:10px 14px; font-size:13px; display:flex; flex-direction:column; gap:2px; }
@@ -1277,6 +1281,16 @@ async function loadPeriodStats(booths){
   return out;
 }
 
+// The kiosk's paper (read from the DNP printer): {count, roll_size, left:{size:n}, per, learned, count_at}
+function kioskPaper(b){
+  const p = programList(b).find(x => x.name === 'Paper');
+  return p && p.paper && p.paper.count != null ? Object.assign({ ok: p.ok }, p.paper) : null;
+}
+const sizeLen = s => { const m = String(s).match(/(\d+(?:\.\d+)?)\s*[x×]\s*(\d+(?:\.\d+)?)/i); return m ? Math.max(+m[1], +m[2]) : 0; };
+function paperSizesText(pp){
+  return Object.entries(pp.left || {}).sort((a, b) => sizeLen(a[0]) - sizeLen(b[0])).map(([s, n]) => `${n} × ${s}`).join(' · ');
+}
+
 function boothParts(b){
   const online = isOnline(b);
   const programs = programList(b);
@@ -1293,6 +1307,9 @@ function boothParts(b){
 
   let overallDot = 'ok', overallLabel = 'Online';
   if(!online){ overallDot = 'alert'; overallLabel = 'Offline'; }
+  else if(badPrograms.length && badPrograms.every(p => p.name === 'Paper' && p.paper)){
+    overallDot = 'warn'; overallLabel = 'Low on paper';
+  }
   else if(badPrograms.length){
     overallDot = 'alert';
     const badSoftware = badPrograms.filter(p => !p.device), badDevices = badPrograms.filter(p => p.device);
@@ -1305,6 +1322,9 @@ function boothParts(b){
   const detailRows = p => (p.details && typeof p.details === 'object')
     ? Object.entries(p.details).map(([k, v]) => `<div class="detail"><b>${esc(k)}</b>${esc(v)}</div>`).join('')
     : '';
+  const paperRows = pp => `<div class="detail"><b>Left</b>${esc(paperSizesText(pp))}</div>
+            <div class="detail"><b>On the roll</b>${esc(pp.count + (pp.roll_size ? ' of ' + pp.roll_size : ''))} (8x12 prints, as the printer counts)</div>
+            ${pp.count_at ? `<div class="detail"><b>Checked</b>${esc(fmtAgo(new Date(pp.count_at * 1000).toISOString()))}</div>` : ''}`;
   const screenState = p => p.minimized ? 'Minimised' : (p.fullscreen === true ? 'Full screen' : (p.fullscreen === false ? 'Windowed' : ''));
   const cmd = b.lastCommand;
   const busy = !!cmd && (cmd.status === 'pending' || cmd.status === 'running');
@@ -1312,7 +1332,9 @@ function boothParts(b){
   // Compact status chips, always visible
   const chips = programs.map(p => `<span class="chip ${p.ok ? '' : 'bad'} ${online ? '' : 'stale'}"><i class="dot ${p.ok ? 'ok' : 'alert'}"></i>${esc(p.name)}${p.screen ? `<em>${esc(p.screen)}</em>` : ''}</span>`).join('');
   const firstBad = badPrograms[0];
-  const badLine = online && firstBad ? `<div class="bad-line">${esc(firstBad.name)}: ${esc(firstBad.note || 'Problem')}${badPrograms.length > 1 ? ` (+${badPrograms.length - 1} more)` : ''}</div>` : '';
+  const badText = p => (p.name === 'Paper' && p.paper && p.paper.count != null)
+    ? `Low on paper: ${paperSizesText(p.paper)} left` : `${p.name}: ${p.note || 'Problem'}`;
+  const badLine = online && firstBad ? `<div class="bad-line">${esc(badText(firstBad))}${badPrograms.length > 1 ? ` (+${badPrograms.length - 1} more)` : ''}</div>` : '';
 
   // Full detail, behind "Details"
   const programRows = programs.map(p => `
@@ -1322,8 +1344,9 @@ function boothParts(b){
             <span class="program-head"><span>${esc(p.name)}</span><span class="state">${esc(screenState(p))}</span></span>
             ${p.screen ? `<div class="detail screen"><b>Screen</b>${esc(p.screen)}</div>` : ''}
             ${p.title ? `<div class="title" title="${esc(p.title)}">${esc(p.title)}</div>` : ''}
+            ${p.name === 'Paper' && p.paper && p.paper.count != null ? paperRows(p.paper) : `
             ${isKiosk(b) && p.name === 'Card reader' ? '' : detailRows(p)}
-            ${p.ok ? (p.note ? `<div class="detail"><b>Status</b>${esc(p.note)}</div>` : '') : `<span class="note">${esc(p.note || 'Problem')}</span>`}
+            ${p.ok ? (p.note ? `<div class="detail"><b>Status</b>${esc(p.note)}</div>` : '') : `<span class="note">${esc(p.note || 'Problem')}</span>`}`}
             ${p.device || (isKiosk(b) && !['Kiosk', 'Scanner software'].includes(p.name)) ? '' : `<button class="prog-btn" data-restart-prog="${esc(p.name)}" data-booth="${esc(b.id)}" ${busy || !online ? 'disabled' : ''}>Restart</button>`}
           </span>
         </div>`).join('');
@@ -1390,7 +1413,7 @@ function boothFrame(b, idx, total){
       <div class="kpis">${kpi(b, 'today', 'Today')}${kpi(b, 'week', 'This week')}</div>
       ${P.chips ? `<div class="chips">${P.chips}</div>` : ''}
       ${P.badLine}
-      <div class="bcard-foot"><span class="${P.rollState}">${P.remaining} prints left</span>${isKiosk(b) ? ` · ${esc(kioskSyncText(kioskStatus(b)))}` : ''}</div>
+      <div class="bcard-foot">${isKiosk(b) ? (kioskPaper(b) ? `<span class="${kioskPaper(b).ok ? 'ok' : 'warn'}">${esc(paperSizesText(kioskPaper(b)))} left</span> · ` : '') + esc(kioskSyncText(kioskStatus(b))) : `<span class="${P.rollState}">${P.remaining} prints left</span>`}</div>
     ${reorderMode ? '</div>' : '</a>'}`;
 }
 
@@ -2169,7 +2192,14 @@ function bpOverviewHtml(){
   const perDay = w => w.sessions / w.days;
   const perTrading = w => w.trading ? w.sessions / w.trading : 0;
   const alertsHtml = openAlerts.length ? `<div class="bp-alerts">${openAlerts.map(a => `<div class="bp-alert"><b>${esc(a.message || a.title || a.kind)}</b><span>since ${esc(fmtDT(new Date(a.created_at)))}</span></div>`).join('')}</div>` : '';
-  const rollHtml = `<div class="bp-roll"><div class="bp-roll-top"><b>${P.remaining}</b> prints left on the roll <span>of ${b.roll_capacity}</span></div><div class="roll-bar"><div class="roll-fill ${P.rollState}" style="width:${P.pct}%"></div></div>${P.paperLine}</div>`;
+  const KP = isKiosk(b) ? kioskPaper(b) : null;
+  const learnedN = KP ? Math.min(...Object.values(KP.learned || { x: 0 })) : 0;
+  const rollHtml = KP ? `<div class="bp-roll">
+      <div class="bp-roll-top">Paper left on the roll</div>
+      <div class="paper-sizes">${Object.entries(KP.left || {}).sort((a, c) => sizeLen(a[0]) - sizeLen(c[0])).map(([sz, n]) => `<div class="paper-size ${KP.ok ? '' : 'low'}"><b>${n}</b><span>× ${esc(sz)}</span></div>`).join('')}</div>
+      <div class="roll-bar"><div class="roll-fill ${KP.ok ? 'ok' : 'warn'}" style="width:${KP.roll_size ? Math.max(0, Math.min(100, 100 * KP.count / KP.roll_size)) : 0}%"></div></div>
+      <div class="agent-info">Printer: ${KP.count}${KP.roll_size ? ' of ' + KP.roll_size : ''} (it counts in 8x12 prints)${KP.count_at ? ' · checked ' + esc(fmtAgo(new Date(KP.count_at * 1000).toISOString())) : ''}${learnedN < 3 ? ' · still learning how much each size uses' : ''}</div>
+    </div>` : isKiosk(b) ? '' : `<div class="bp-roll"><div class="bp-roll-top"><b>${P.remaining}</b> prints left on the roll <span>of ${b.roll_capacity}</span></div><div class="roll-bar"><div class="roll-fill ${P.rollState}" style="width:${P.pct}%"></div></div>${P.paperLine}</div>`;
   return `
     <section class="panel">
       <h2>Right now</h2>
