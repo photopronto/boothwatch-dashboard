@@ -1305,7 +1305,9 @@ function boothParts(b){
   const badPrograms = programs.filter(p => !p.ok);
   const remaining = rollRemaining(b);
   const pct = Math.max(0, Math.min(100, 100 * remaining / b.roll_capacity));
-  const rollState = remaining === 0 ? 'alert' : (remaining < b.roll_capacity * 0.15 ? 'warn' : 'ok');
+  // The kiosk reads its paper from the printer itself (its "Paper" line, which shows "Low on paper"
+  // and clears by itself on a new roll), so the booths' roll counter doesn't apply to it.
+  const rollState = isKiosk(b) ? 'ok' : remaining === 0 ? 'alert' : (remaining < b.roll_capacity * 0.15 ? 'warn' : 'ok');
   const cfg = b.config || {};
   const st = (b.status && typeof b.status === 'object') ? b.status : {};
   const manualClosed = !!cfg.closed;
