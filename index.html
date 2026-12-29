@@ -2323,6 +2323,15 @@ function bpLogEntries(){
     else if(e.kind === 'agent_update') out.push({ t, type: 'pc', title: 'BoothWatch agent updated', detail: (d.from ? d.from + ' to ' : '') + (d.version || ''), tone: '' });
     else if(e.kind === 'focus_lost') out.push({ t, type: 'pc', title: 'Something was in front of the booth software: ' + (d.name || 'unknown'), detail: d.title || 'A payment taken now would not start a session', tone: 'bad' });
     else if(e.kind === 'refocus') out.push({ t, type: 'pc', title: 'Booth software brought back to the front', detail: 'It had been covered by ' + (d.name || 'another window'), tone: 'ok' });
+    else if(e.kind === 'payment') {
+      const fgName = x => x ? (x.proc || '?') + (x.title ? ' (' + x.title + ')' : '') : '?';
+      const okp = d.result === 'succeeded';
+      out.push({ t, type: 'session', title: 'Card payment ' + (d.result || '') + ' after ' + (d.waited_s != null ? d.waited_s + 's' : '?'),
+        detail: ['In front at the end: ' + fgName(d.focus_at_result), d.since_last_session_s != null ? d.since_last_session_s + 's after the last session' : '',
+          (d.recent_focus || []).length > 1 ? 'Windows in front lately: ' + d.recent_focus.map(x => x.ago + 's ago ' + (x.proc || '?')).join(', ') : ''].filter(Boolean).join(' · '),
+        tone: okp && (d.waited_s || 0) <= 40 ? '' : 'bad' });
+    }
+    else if(e.kind === 'paid_no_session') out.push({ t, type: 'session', title: 'Paid, but no session started', detail: 'In front now: ' + ((d.focus_now || {}).proc || '?') + ' · a screenshot was taken', tone: 'bad' });
     else if(e.kind === 'closed') out.push({ t, type: 'pc', title: 'Booth closed', detail: 'Closed screen on', tone: '' });
     else if(e.kind === 'shutdown') out.push({ t, type: 'pc', title: 'Scheduled shutdown', detail: 'PC switched off at ' + ((e.detail || {}).scheduled || 'the set time'), tone: '' });
     else if(e.kind === 'opened') out.push({ t, type: 'pc', title: 'Booth opened', detail: '', tone: '' });

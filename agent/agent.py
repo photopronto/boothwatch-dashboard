@@ -55,7 +55,7 @@ try:
 except ImportError:  # lets the logic be tested off Windows
     HAVE_WIN32 = False
 
-VERSION = "0.12.0"
+VERSION = "0.13.0"
 
 # Programs whose window carries the booth's running print counter
 # ("PhotoboothStatus: ... printCounter=829 ..."). Counting needs this.
@@ -2528,6 +2528,127 @@ class ShutdownSchedule:
         return True
 
 
+# ───────────────────────── payment trace (diagnostic, 0.13.0) ─────────────────────────
+# Watches MDB Payment's status line and whichever window has the focus, twice a second, and writes what it saw
+# to the event timeline: one "payment" entry per card payment (how long it waited, how it ended, what had the
+# focus, how soon after the last session) and a "paid_no_session" entry, with a screenshot, when a payment
+# succeeded and no session followed within PAID_NO_SESSION_SECONDS. It only looks; it never touches any window.
+PAID_NO_SESSION_SECONDS = 120
+TRACE_SECONDS = 0.5
+
+
+class PaymentTrace:
+    def __init__(self, timeline, get_cfg, local_cfg, state):
+        self.tl = timeline
+        self.get_cfg = get_cfg
+        self.local_cfg = local_cfg
+        self.state = state
+        self.fg_log = []            # [(time, proc, title)], newest last
+        self._fg_hwnd = None
+        self.status = None          # last MDB status text
+        self.start = None           # when this payment began (CREDIT / VEND)
+        self.start_fg = None
+        self.pending_check = None   # (time of success, fg at success, last session then)
+        self.pids_at = 0.0
+        self.pids = set()
+
+    def start_thread(self):
+        import threading
+        threading.Thread(target=self.run, name="payment-trace", daemon=True).start()
+
+    def _fg_now(self):
+        hwnd = win32gui.GetForegroundWindow()
+        if hwnd != self._fg_hwnd or not self.fg_log:
+            self._fg_hwnd = hwnd
+            fg = foreground_info()
+            if not self.fg_log or (self.fg_log[-1][1], self.fg_log[-1][2]) != (fg["proc"], fg["title"]):
+                self.fg_log.append((time.time(), fg["proc"], fg["title"]))
+                self.fg_log = self.fg_log[-60:]
+        last = self.fg_log[-1]
+        return {"proc": last[1], "title": last[2]}
+
+    def _recent_fg(self, seconds=90):
+        cutoff = time.time() - seconds
+        out = [{"ago": round(time.time() - t), "proc": pr, "title": ti} for (t, pr, ti) in self.fg_log if t >= cutoff]
+        return out[-8:]
+
+    def _mdb_status(self):
+        if time.time() - self.pids_at > 15:
+            self.pids_at = time.time()
+            self.pids = set()
+            try:
+                procs = scan_processes()
+                for prog in (self.get_cfg().get("programs") or []):
+                    if is_payment_program(prog):
+                        self.pids |= {m["pid"] for m in find_matches(prog, procs)}
+            except Exception:
+                pass
+        if not self.pids:
+            return None
+        for hwnd in top_windows(self.pids, visible_only=False):
+            for line in single_line_texts(window_texts(hwnd)):
+                if line.lower().startswith("mdb status:"):
+                    return line[11:].strip()
+        return None
+
+    def run(self):
+        if not HAVE_WIN32:
+            return
+        while True:
+            try:
+                self.step()
+            except Exception as e:
+                log.info("Payment trace problem: %s", e)
+                time.sleep(5)
+            time.sleep(TRACE_SECONDS)
+
+    def step(self):
+        fg = self._fg_now()
+        status = self._mdb_status()
+        now = time.time()
+        if status is not None and status != self.status:
+            word = status.split(",")[0].strip().upper()
+            outcome = status.split(",")[-1].strip() if "," in status else ""
+            if word in ("CREDIT", "VEND") and self.start is None:
+                self.start, self.start_fg = now, fg
+            if word == "RESULT" and self.start is not None:
+                ok = "succeeded" in outcome.lower()
+                last = self.tl.last_session
+                self.tl.add("payment", detail={
+                    "result": "succeeded" if ok else ("failed" if "failed" in outcome.lower() else outcome),
+                    "waited_s": round(now - self.start),
+                    "focus_at_start": self.start_fg, "focus_at_result": fg,
+                    "recent_focus": self._recent_fg(),
+                    "since_last_session_s": round(now - last) if last else None})
+                self.tl.dirty = True
+                if ok:
+                    self.pending_check = (now, fg, last)
+                self.start = None
+            if word in ("IDLE", "INIT", "OFF") and self.start is not None:
+                if "failed" in outcome.lower():            # gave up waiting without a RESULT line
+                    self.tl.add("payment", detail={"result": "failed", "waited_s": round(now - self.start),
+                                                  "focus_at_start": self.start_fg, "focus_at_result": fg,
+                                                  "recent_focus": self._recent_fg()})
+                    self.tl.dirty = True
+                self.start = None
+            self.status = status
+        if self.pending_check:
+            t0, fg0, last0 = self.pending_check
+            last = self.tl.last_session
+            if last and (last0 is None or last > last0 + 0.001) and last >= t0 - 5:
+                self.pending_check = None                          # a session followed: all good
+            elif now - t0 >= PAID_NO_SESSION_SECONDS:
+                self.pending_check = None
+                self.tl.add("paid_no_session", detail={"focus_at_result": fg0, "focus_now": fg, "recent_focus": self._recent_fg(150),
+                                                      "waited_s": round(now - t0)})
+                self.tl.dirty = True
+                try:
+                    image = take_screenshot_b64()
+                    rpc(self.local_cfg, "submit_screenshot", {"p_token": self.state["agent_token"], "p_image": image})
+                except Exception as e:
+                    log.info("Could not send the screenshot for a payment with no session: %s", e)
+
+
 class FocusWatcher:
     def __init__(self, timeline):
         self.tl = timeline
@@ -2665,6 +2786,8 @@ def main():
     outages = OutageTracker()
     timeline = EventRecorder()
     focus_watch = FocusWatcher(timeline)
+    if HAVE_WIN32:
+        PaymentTrace(timeline, lambda: effective_config(local_cfg, remote_box["cfg"]), local_cfg, state).start_thread()
     shutdown_schedule = ShutdownSchedule(timeline)
     booth_state = {"idle": False}
     remote_box = {"cfg": remote_cfg}
@@ -2776,13 +2899,12 @@ def main():
                 booth_state["idle"] = bool(idle_now) and not closed_shown
                 # 0.9.1: paper left just ticks down with each print on the server. The printer is only asked when the
                 # dashboard's "Read paper now" button is pressed (or if config.json has printer.read_paper_left = true).
-                auto_paper = (local_cfg.get("printer") or {}).get("read_paper_left", False) is True
+                auto_paper = False      # 0.13.0: automatic paper reads are off for good (opening the printer's settings window could take the focus from the booth)
                 due = auto_paper and time.time() - paper_state["last"] >= PAPER_READ_SECONDS
                 if due and not idle_now and time.time() - paper_state.get("warned", 0) > 600:
                     paper_state["warned"] = time.time()
                     log.info("Paper read is due but the booth looks busy, waiting for a quiet moment")
-                if paper is None and ((local_cfg.get("printer") or {}).get("read_paper_left", False) is True
-                        and watching(cfg, "printer") and due and idle_now):
+                if False:       # automatic paper reads removed in 0.13.0 (the dashboard's Read paper now button still works)
                     paper_state["last"] = time.time()
                     try:
                         paper = read_paper_left(local_cfg)
