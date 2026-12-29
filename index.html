@@ -1362,7 +1362,7 @@ function boothParts(b){
         </div>`).join('');
 
   const waiting = waitingShots.has(b.id);
-  const cmdNames = { restart_pc: 'Restart PC', restart_program: c => 'Restart ' + ((c.args && c.args.program) || 'program'), read_paper: 'Read paper left', reconnect_reader: 'Reconnect card reader', scan_full: 'Send full-size scan pictures', send_log: 'Send the kiosk log' };
+  const cmdNames = { restart_pc: 'Restart PC', restart_program: c => 'Restart ' + ((c.args && c.args.program) || 'program'), read_paper: 'Read paper left', reconnect_reader: 'Reconnect card reader', scan_full: 'Send full-size scan pictures', send_log: 'Send the kiosk log', test_highlights: 'Print the highlight test' };
   let cmdLine = '';
   if(cmd){
     const label = typeof cmdNames[cmd.kind] === 'function' ? cmdNames[cmd.kind](cmd) : (cmdNames[cmd.kind] || cmd.kind);
@@ -1498,6 +1498,8 @@ function kioskControls(b){
       <div class="actions">
         <button data-shot="${esc(b.id)}" ${waiting || !online ? 'disabled' : ''}>${waiting ? 'Waiting for kiosk…' : 'Screenshot'}</button>
         ${P.closeBtn}
+        <button data-kiosk-hl="${esc(b.id)}" ${P.busy || !online ? 'disabled' : ''} title="Prints the 4x8 highlight test on the kiosk's printer (the same as Settings, Printer, Highlight test on the kiosk). Needs kiosk 1.36.0 or newer.">Print highlight test</button>
+        <button data-kiosk-paperout="${esc(b.id)}" ${!online ? 'disabled' : ''} title="Shows the out of order screen on the kiosk for 60 seconds, with your 'paper has run out' message.">Test paper out screen</button>
       </div>
       ${P.cmdLine}
       ${k.closed ? `<div class="warn-line">Out of service: guests see "${esc(k.closed_message || '')}"</div>` : ''}
@@ -1907,6 +1909,14 @@ function wireReorder(bar){
     reorderMode = false; orderDraft = []; redraw();
   };
 }
+// Shows the kiosk's out of order screen for a minute so you can see it on site (0 = end the test early).
+async function testPaperOutScreen(boothId, seconds){
+  const { error } = await sb.rpc('kiosk_paper_test', { p_booth_id: boothId, p_seconds: seconds });
+  if(error){ alert(error.message); return false; }
+  toast(seconds > 0 ? 'The kiosk shows its out of order screen within 15 seconds, for about a minute' : 'Test ended: the kiosk goes back to normal within 15 seconds');
+  refreshView(); setTimeout(refreshView, 20000);
+  return true;
+}
 async function sendCommand(boothId, kind, args){
   const { error } = await sb.rpc('queue_command', { p_booth_id: boothId, p_kind: kind, p_args: args || {} });
   if(error){ alert(error.message); return; }
@@ -1957,6 +1967,15 @@ function wireBoothCards(framesEl, booths){
   });
   framesEl.querySelectorAll('[data-reconnect-reader]').forEach(btn => {
     btn.onclick = () => { toast('Asking the kiosk to reconnect the card reader…'); sendCommand(btn.dataset.reconnectReader, 'reconnect_reader', {}); };
+  });
+  framesEl.querySelectorAll('[data-kiosk-hl]').forEach(btn => {
+    btn.onclick = () => {
+      if(!confirm('Print the highlight test on the kiosk now? It uses one small (4x8) print.')) return;
+      toast('Asking the kiosk to print the highlight test…'); sendCommand(btn.dataset.kioskHl, 'test_highlights', {});
+    };
+  });
+  framesEl.querySelectorAll('[data-kiosk-paperout]').forEach(btn => {
+    btn.onclick = () => testPaperOutScreen(btn.dataset.kioskPaperout, 60);
   });
   framesEl.querySelectorAll('[data-readpaper]').forEach(btn => {
     btn.onclick = () => { toast('Asking the booth to read the paper left…'); sendCommand(btn.dataset.readpaper, 'read_paper', {}); };
@@ -2291,7 +2310,7 @@ function wireBpOverview(host){
 
 // ── Logs tab ──
 const fmtDT = d => d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }) + ', ' + d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-const CMD_NAMES = { restart_pc: 'Restart PC', restart_program: c => 'Restart ' + ((c.args && c.args.program) || 'program'), read_paper: 'Read paper now', reconnect_reader: 'Reconnect card reader', scan_full: 'Send full-size scan pictures', send_log: 'Send the kiosk log' };
+const CMD_NAMES = { restart_pc: 'Restart PC', restart_program: c => 'Restart ' + ((c.args && c.args.program) || 'program'), read_paper: 'Read paper now', reconnect_reader: 'Reconnect card reader', scan_full: 'Send full-size scan pictures', send_log: 'Send the kiosk log', test_highlights: 'Print the highlight test' };
 function bpLogEntries(){
   const { b, history } = bpData, h = history || { alerts: [], outages: [], commands: [], reports: [], events: [] }, out = [];
   for(const a of h.alerts){
@@ -2771,7 +2790,8 @@ function drawBoothSettings(host, b){
       <div class="set-row"><div><div class="name">Show the out of order screen when the paper runs out</div><div class="desc">When the printer reports that no print can be made from what is left on the roll, the kiosk shows its out of order screen with the message below. It goes back to normal by itself once new paper is loaded and the printer reports it.</div></div><div class="set-ctl"><label class="sw"><input type="checkbox" id="bs-po-on" ${(cfg.paper_out || {}).on ? 'checked' : ''}/> On</label></div></div>
       <label class="fld"><span>Out of order message</span><textarea id="bs-po-msg" maxlength="200" placeholder="Sorry, the giant strip printer has run out of paper. Back soon!">${esc(((cfg.paper_out || {}).message) || 'Sorry, the giant strip printer has run out of paper. Back soon!')}</textarea></label>
       <p class="help" style="margin:4px 0 0">If you press the kiosk's own out of service button, that message is shown instead.</p>
-      <div class="save-row"><button class="btn-primary" id="bs-save-kpaper">Save paper settings</button><span class="save-msg" id="bs-msg-kpaper"></span></div>
+      <div class="save-row"><button class="btn-primary" id="bs-save-kpaper">Save paper settings</button><button class="btn-sm" id="bs-test-kpaper" title="Saves the wording above, then shows the out of order screen on the kiosk for 60 seconds">Test the out of order screen</button><button class="btn-sm" id="bs-stop-kpaper">End test</button><span class="save-msg" id="bs-msg-kpaper"></span></div>
+      <p class="help" style="margin:6px 0 0">The test saves what you have typed, then shows the out of order screen on the kiosk for 60 seconds (it appears within 15 seconds). It works even with the switch above off.</p>
     </section>` : ''}
     ${K ? '' : `<section class="panel">
       <h2>Paper reading</h2>
@@ -2853,6 +2873,19 @@ function drawBoothSettings(host, b){
       }
       if(pwBox.checked && !Object.values(dd).some(Boolean)) throw new Error('Tick at least one day, or turn the schedule off.');
       await patchCfg({ power: { on: pwBox.checked, days: dd } });
+    });
+  }
+  if($('bs-test-kpaper')){
+    const run = async fn => { try { await fn(); } catch(e){ msg('bs-msg-kpaper', e.message || String(e), true); } };
+    $('bs-test-kpaper').onclick = () => run(async () => {
+      const msgText = $('bs-po-msg').value.trim();
+      await patchCfg({ paper_alert: { title: $('bs-pa-title').value.trim() }, paper_out: { on: $('bs-po-on').checked, message: msgText } });
+      await sb.rpc('kiosk_paper_test', { p_booth_id: b.id, p_seconds: 60 }).then(r => { if(r.error) throw r.error; });
+      msg('bs-msg-kpaper', 'Test started: look at the kiosk in a few seconds');
+    });
+    $('bs-stop-kpaper').onclick = () => run(async () => {
+      await sb.rpc('kiosk_paper_test', { p_booth_id: b.id, p_seconds: 0 }).then(r => { if(r.error) throw r.error; });
+      msg('bs-msg-kpaper', 'Test ended');
     });
   }
   if($('bs-save-kpaper')){
