@@ -2764,6 +2764,15 @@ function drawBoothSettings(host, b){
       <p class="help" style="margin:8px 0 0">Times are the PC's own clock. A shutdown only happens if the PC was already on at that time, so a BIOS start-up near it cannot switch it straight off again. The shutdown is forced after a 20 second warning, so unsaved work in any open program is lost.</p>
       <div class="save-row"><button class="btn-primary" id="bs-save-power">Save shutdown schedule</button><span class="save-msg" id="bs-msg-power"></span></div>
     </section>
+    ${K ? `<section class="panel">
+      <h2>Paper</h2>
+      <label class="fld"><span>Low paper alert wording</span><input type="text" id="bs-pa-title" maxlength="60" value="${esc(((cfg.paper_alert || {}).title) || 'Low paper')}"/></label>
+      <p class="help" style="margin:-4px 0 12px">The notification reads "<span id="bs-pa-preview"></span> on ${esc(b.name)}". Leave it as it is to keep "Low paper".</p>
+      <div class="set-row"><div><div class="name">Show the out of order screen when the paper runs out</div><div class="desc">When the printer reports that no print can be made from what is left on the roll, the kiosk shows its out of order screen with the message below. It goes back to normal by itself once new paper is loaded and the printer reports it.</div></div><div class="set-ctl"><label class="sw"><input type="checkbox" id="bs-po-on" ${(cfg.paper_out || {}).on ? 'checked' : ''}/> On</label></div></div>
+      <label class="fld"><span>Out of order message</span><textarea id="bs-po-msg" maxlength="200" placeholder="Sorry, the giant strip printer has run out of paper. Back soon!">${esc(((cfg.paper_out || {}).message) || 'Sorry, the giant strip printer has run out of paper. Back soon!')}</textarea></label>
+      <p class="help" style="margin:4px 0 0">If you press the kiosk's own out of service button, that message is shown instead.</p>
+      <div class="save-row"><button class="btn-primary" id="bs-save-kpaper">Save paper settings</button><span class="save-msg" id="bs-msg-kpaper"></span></div>
+    </section>` : ''}
     ${K ? '' : `<section class="panel">
       <h2>Paper reading</h2>
       <p class="help">How the dashboard knows how many prints are left on the roll. Between readings it counts down with each print. Reading asks the printer, which briefly opens its settings window, so it is only done at the times below, when the booth is idle, and when you press <b>Read paper now</b>.</p>
@@ -2844,6 +2853,15 @@ function drawBoothSettings(host, b){
       }
       if(pwBox.checked && !Object.values(dd).some(Boolean)) throw new Error('Tick at least one day, or turn the schedule off.');
       await patchCfg({ power: { on: pwBox.checked, days: dd } });
+    });
+  }
+  if($('bs-save-kpaper')){
+    const prev = () => { $('bs-pa-preview').textContent = $('bs-pa-title').value.trim() || 'Low paper'; };
+    $('bs-pa-title').oninput = prev; prev();
+    guard('bs-save-kpaper', 'bs-msg-kpaper', async () => {
+      const msgText = $('bs-po-msg').value.trim();
+      if($('bs-po-on').checked && !msgText) throw new Error('Write the message to show on the out of order screen.');
+      await patchCfg({ paper_alert: { title: $('bs-pa-title').value.trim() }, paper_out: { on: $('bs-po-on').checked, message: msgText } });
     });
   }
   if($('bs-save-paper')){
