@@ -1500,7 +1500,9 @@ function kioskControls(b){
         ${P.closeBtn}
         <button data-kiosk-hl="${esc(b.id)}" ${P.busy || !online ? 'disabled' : ''} title="Prints the 4x8 highlight test on the kiosk's printer (the same as Settings, Printer, Highlight test on the kiosk). Needs kiosk 1.36.0 or newer.">Print highlight test</button>
         <button data-kiosk-paperout="${esc(b.id)}" ${!online ? 'disabled' : ''} title="Shows the out of order screen on the kiosk for 60 seconds, with your 'paper has run out' message.">Test paper out screen</button>
+        <button class="${(b.config || {}).paper_manual ? 'danger' : ''}" data-kiosk-paperhold="${esc(b.id)}" data-on="${(b.config || {}).paper_manual ? '0' : '1'}" title="Keeps the out of paper screen on the kiosk until you turn it off here.">${(b.config || {}).paper_manual ? 'Turn off out of paper screen' : 'Turn on out of paper screen'}</button>
       </div>
+      ${(b.config || {}).paper_manual ? '<div class="warn-line">The out of paper screen is switched on by hand: guests cannot use the kiosk until you turn it off.</div>' : ''}
       ${P.cmdLine}
       ${k.closed ? `<div class="warn-line">Out of service: guests see "${esc(k.closed_message || '')}"</div>` : ''}
     </section>
@@ -1972,6 +1974,16 @@ function wireBoothCards(framesEl, booths){
     btn.onclick = () => {
       if(!confirm('Print the highlight test on the kiosk now? It uses one small (4x8) print.')) return;
       toast('Asking the kiosk to print the highlight test…'); sendCommand(btn.dataset.kioskHl, 'test_highlights', {});
+    };
+  });
+  framesEl.querySelectorAll('[data-kiosk-paperhold]').forEach(btn => {
+    btn.onclick = async () => {
+      const on = btn.dataset.on === '1';
+      if(on && !confirm('Show the out of paper screen on the kiosk now? Guests cannot use it until you turn it off here.')) return;
+      const { error } = await sb.rpc('kiosk_paper_manual', { p_booth_id: btn.dataset.kioskPaperhold, p_on: on });
+      if(error){ alert(error.message); return; }
+      toast(on ? 'The kiosk shows the out of paper screen within 15 seconds' : 'The kiosk goes back to normal within 15 seconds');
+      await refreshBooths(); refreshView(); setTimeout(refreshView, 20000);
     };
   });
   framesEl.querySelectorAll('[data-kiosk-paperout]').forEach(btn => {
