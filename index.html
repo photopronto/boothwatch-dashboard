@@ -1721,9 +1721,9 @@ function renderApp(){
       <nav class="tabs" aria-label="Pages">
         <span class="tab-ind" aria-hidden="true"></span>
         <a href="#/booths" data-tab="booths">Booths</a>
-        ${STAFF ? '' : `<a href="#/company" data-tab="company">Company</a>
-        <a href="#/support" data-tab="support">Support<span class="tab-count" id="support-count" hidden>0</span></a>
-        <a href="#/settings" data-tab="settings">Settings</a>`}
+        ${STAFF ? '' : '<a href="#/company" data-tab="company">Company</a>'}
+        ${!STAFF || STAFF.can_support ? '<a href="#/support" data-tab="support">Support<span class="tab-count" id="support-count" hidden>0</span></a>' : ''}
+        ${STAFF ? '' : '<a href="#/settings" data-tab="settings">Settings</a>'}
       </nav>
       <div class="head-actions">
         <button id="signout">Sign out</button>
@@ -1765,14 +1765,15 @@ function renderApp(){
   window.clockTimer = setInterval(tick, 1000);
   if(pollTimer) clearInterval(pollTimer);
   const every = Math.max(5, Number(getPrefs().refreshSeconds) || 10) * 1000;
-  pollTimer = setInterval(() => { if(!STAFF){ refreshNotifs(); refreshSupportCount(); } if(currentRefresh) currentRefresh(); }, every);
-  if(!STAFF){ refreshNotifs(); refreshSupportCount(); }
+  pollTimer = setInterval(() => { if(!STAFF) refreshNotifs(); if(!STAFF || STAFF.can_support) refreshSupportCount(); if(currentRefresh) currentRefresh(); }, every);
+  if(!STAFF) refreshNotifs();
+  if(!STAFF || STAFF.can_support) refreshSupportCount();
   showPage(routeFromHash());
 }
 
 function routeFromHash(){
   const h = (location.hash || '').replace(/^#\/?/, '');
-  if(STAFF) return /^booth\/./.test(h) ? h : 'booths';
+  if(STAFF) return /^booth\/./.test(h) ? h : (h === 'support' && STAFF.can_support ? 'support' : 'booths');
   if(/^booth\/./.test(h)) return h;
   return PAGES.includes(h) ? h : getPrefs().startPage;
 }
@@ -1825,7 +1826,7 @@ let swipeDir = 0;
 function showPage(p){
   let boothRoute = null;
   if(/^booth\/./.test(p)){ boothRoute = decodeURIComponent(p.slice(6)); p = 'booth'; }
-  else if(!PAGES.includes(p) || (STAFF && p !== 'booths')) p = 'booths';
+  else if(!PAGES.includes(p) || (STAFF && p !== 'booths' && !(p === 'support' && STAFF.can_support))) p = 'booths';
   view = p;
   currentRefresh = null;
   const navKey = p === 'booth' ? 'booths' : p;
@@ -3207,7 +3208,7 @@ function drawSettings(){
 
     <section class="panel" id="p-staff" data-stab="dashboard">
       <h2>Staff access</h2>
-      <p class="help">A separate login for someone covering while you're away. They see which booths are online, paper levels and alerts, and can read paper, take screenshots, restart things, and switch the kiosk's out of paper screen. They can't see takings, prices, settings, logs or support reports. Access only works while the switch is on, and (if you set dates) between the start and end dates.</p>
+      <p class="help">A separate login for someone covering while you're away. They see which booths are online, paper levels and alerts, and can read paper, take screenshots, restart things, and switch the kiosk's out of paper screen. They can't see takings, prices, settings or logs, and support requests only if you tick that box. Access only works while the switch is on, and (if you set dates) between the start and end dates.</p>
       <div id="staff-body"><div class="help">Loading…</div></div>
     </section>
 
@@ -3266,6 +3267,8 @@ async function drawStaffPanel(){
       <div class="help st-status" style="margin:6px 0 8px"><b class="${cls === 'on' ? 'ok' : cls === 'wait' ? 'warn' : ''}">${esc(text)}</b></div>
       <div class="set-row"><div><div class="name">Only between (optional)</div><div class="desc">Leave empty to use just the switch.</div></div>
         <div class="set-ctl" style="flex-wrap:wrap;gap:6px"><input type="datetime-local" data-st-from value="${esc(toLocalInput(r.starts_at))}" aria-label="Start"/> <span class="unit">to</span> <input type="datetime-local" data-st-to value="${esc(toLocalInput(r.ends_at))}" aria-label="End"/></div></div>
+      <div class="set-row"><div><div class="name">Can see support requests</div><div class="desc">Customer reports (including their email and any refund details). They can update status and notes, not delete.</div></div>
+        <div class="set-ctl"><label class="sw"><input type="checkbox" data-st-support ${r.can_support ? 'checked' : ''}/> On</label></div></div>
       <div class="set-row"><div><div class="name">Booths they can use</div></div>
         <div class="set-ctl" style="flex-wrap:wrap;gap:10px"><label class="sw"><input type="checkbox" data-st-all ${all ? 'checked' : ''}/> All</label>
           ${booths.map(b => `<label class="sw"><input type="checkbox" data-st-booth="${esc(b.id)}" ${all || r.booth_ids.includes(b.id) ? 'checked' : ''} ${all ? 'disabled' : ''}/> ${esc(b.name)}</label>`).join('')}</div></div>
@@ -3288,6 +3291,7 @@ async function drawStaffPanel(){
   box.querySelectorAll('.staff-card').forEach(card => {
     const allBox = card.querySelector('[data-st-all]'), boothBoxes = [...card.querySelectorAll('[data-st-booth]')];
     allBox.onchange = () => boothBoxes.forEach(x => { x.disabled = allBox.checked; if(allBox.checked) x.checked = true; });
+    card.querySelector('[data-st-support]').onchange = async e => { if(!await saveRow(card, { can_support: e.target.checked })) e.target.checked = !e.target.checked; };
     card.querySelector('[data-st-on]').onchange = async e => {
       const ok = await saveRow(card, { enabled: e.target.checked });
       if(ok) drawStaffPanel(); else e.target.checked = !e.target.checked;
@@ -4091,7 +4095,7 @@ function supportCard(r, boothName, booth){
       <label>Outcome<select data-f="resolution">${SUPPORT_RESOLUTIONS.map(([v, n]) => `<option value="${v}" ${(r.resolution || '') === v ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
       <label class="wide">Notes<textarea data-f="notes" placeholder="What you did, what you said">${esc(r.notes || '')}</textarea></label>
     </div>
-    <div class="actions"><button class="btn-primary save">Save</button><button class="del" style="margin-left:auto">Delete</button></div>
+    <div class="actions"><button class="btn-primary save">Save</button>${STAFF ? '' : '<button class="del" style="margin-left:auto">Delete</button>'}</div>
   </article>`;
 }
 
@@ -4108,7 +4112,7 @@ function wireSupport(list, rows){
       if(error){ alert(error.message); return; }
       toast('Saved'); lastSupportJson = null; loadSupport(true);
     };
-    card.querySelector('.del').onclick = async () => {
+    if(card.querySelector('.del')) card.querySelector('.del').onclick = async () => {
       if(!confirm('Delete this report for good?')) return;
       const { error } = await sb.rpc('delete_support_report', { p_id: id });
       if(error){ alert(error.message); return; }
