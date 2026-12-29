@@ -1499,7 +1499,6 @@ function kioskControls(b){
         <button data-shot="${esc(b.id)}" ${waiting || !online ? 'disabled' : ''}>${waiting ? 'Waiting for kiosk…' : 'Screenshot'}</button>
         ${P.closeBtn}
         <button data-kiosk-hl="${esc(b.id)}" ${P.busy || !online ? 'disabled' : ''} title="Prints the 4x8 highlight test on the kiosk's printer (the same as Settings, Printer, Highlight test on the kiosk). Needs kiosk 1.36.0 or newer.">Print highlight test</button>
-        <button data-kiosk-paperout="${esc(b.id)}" ${!online ? 'disabled' : ''} title="Shows the out of order screen on the kiosk for 60 seconds, with your 'paper has run out' message.">Test paper out screen</button>
         <button class="${(b.config || {}).paper_manual ? 'danger' : ''}" data-kiosk-paperhold="${esc(b.id)}" data-on="${(b.config || {}).paper_manual ? '0' : '1'}" title="Keeps the out of paper screen on the kiosk until you turn it off here.">${(b.config || {}).paper_manual ? 'Turn off out of paper screen' : 'Turn on out of paper screen'}</button>
       </div>
       ${(b.config || {}).paper_manual ? '<div class="warn-line">The out of paper screen is switched on by hand: guests cannot use the kiosk until you turn it off.</div>' : ''}
@@ -1985,9 +1984,6 @@ function wireBoothCards(framesEl, booths){
       toast(on ? 'The kiosk shows the out of paper screen within 15 seconds' : 'The kiosk goes back to normal within 15 seconds');
       await refreshBooths(); refreshView(); setTimeout(refreshView, 20000);
     };
-  });
-  framesEl.querySelectorAll('[data-kiosk-paperout]').forEach(btn => {
-    btn.onclick = () => testPaperOutScreen(btn.dataset.kioskPaperout, 60);
   });
   framesEl.querySelectorAll('[data-readpaper]').forEach(btn => {
     btn.onclick = () => { toast('Asking the booth to read the paper left…'); sendCommand(btn.dataset.readpaper, 'read_paper', {}); };
