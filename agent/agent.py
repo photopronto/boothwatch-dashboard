@@ -55,7 +55,7 @@ try:
 except ImportError:  # lets the logic be tested off Windows
     HAVE_WIN32 = False
 
-VERSION = "0.13.0"
+VERSION = "0.13.1"
 
 # Programs whose window carries the booth's running print counter
 # ("PhotoboothStatus: ... printCounter=829 ..."). Counting needs this.
@@ -2649,6 +2649,60 @@ class PaymentTrace:
                     log.info("Could not send the screenshot for a payment with no session: %s", e)
 
 
+class DailyPaperRead:
+    """Reads the paper left when the booth opens and when it closes, once each per day, if switched on under the
+    booth's Settings > Paper reading. Needs opening hours (pause alerts or close by itself) to know when that is.
+    A read only starts when the booth is idle, and is tried up to 3 times, 5 minutes apart."""
+    RETRY_SECONDS = 300
+    OPEN_SETTLE_SECONDS = 30
+
+    def __init__(self):
+        self.open_since = None
+        self.tries = {}                  # kind -> (day, count, last try)
+
+    def due(self, remote_cfg, state, idle_now, now=None):
+        """Returns "open", "close" or None."""
+        if not isinstance(remote_cfg, dict):
+            return None
+        pc = remote_cfg.get("paper") if isinstance(remote_cfg.get("paper"), dict) else {}
+        hours = remote_cfg.get("hours")
+        if not (pc.get("on_open") or pc.get("on_close")) or not isinstance(hours, dict) \
+                or hours.get("mode") not in ("auto_close", "pause_alerts"):
+            self.open_since = None
+            return None
+        now = now or datetime.datetime.now()
+        today = now.date().isoformat()
+        done = state.setdefault("paper_daily", {})
+        is_open = in_opening_hours(hours, now)
+        if is_open and self.open_since is None:
+            self.open_since = time.time()
+        if not is_open:
+            self.open_since = None
+        if is_open:
+            done["seen_open"] = today
+            if pc.get("on_open") and done.get("open") != today and idle_now \
+                    and time.time() - self.open_since >= self.OPEN_SETTLE_SECONDS and self._can_try("open", today):
+                return "open"
+        elif pc.get("on_close") and done.get("seen_open") == today and done.get("close") != today and idle_now \
+                and self._can_try("close", today):
+            return "close"
+        return None
+
+    def _can_try(self, kind, today):
+        day, n, last = self.tries.get(kind, (None, 0, 0.0))
+        if day != today:
+            n, last = 0, 0.0
+        return n < 3 and time.time() - last >= self.RETRY_SECONDS
+
+    def attempted(self, kind, today, ok, state):
+        day, n, last = self.tries.get(kind, (None, 0, 0.0))
+        n = (n + 1) if day == today else 1
+        self.tries[kind] = (today, n, time.time())
+        if ok or n >= 3:
+            state.setdefault("paper_daily", {})[kind] = today
+            save_state(state)
+
+
 class FocusWatcher:
     def __init__(self, timeline):
         self.tl = timeline
@@ -2786,6 +2840,7 @@ def main():
     outages = OutageTracker()
     timeline = EventRecorder()
     focus_watch = FocusWatcher(timeline)
+    daily_paper = DailyPaperRead()
     if HAVE_WIN32:
         PaymentTrace(timeline, lambda: effective_config(local_cfg, remote_box["cfg"]), local_cfg, state).start_thread()
     shutdown_schedule = ShutdownSchedule(timeline)
@@ -2904,7 +2959,19 @@ def main():
                 if due and not idle_now and time.time() - paper_state.get("warned", 0) > 600:
                     paper_state["warned"] = time.time()
                     log.info("Paper read is due but the booth looks busy, waiting for a quiet moment")
-                if False:       # automatic paper reads removed in 0.13.0 (the dashboard's Read paper now button still works)
+                daily_kind = daily_paper.due(remote_cfg, state, bool(idle_now) and watching(cfg, "printer")) if paper is None else None
+                if daily_kind:
+                    today_s = datetime.date.today().isoformat()
+                    try:
+                        paper = read_paper_left(local_cfg)
+                        log.info("Printer reports %s pages left (%s reading)", paper, daily_kind)
+                    except Exception as e:
+                        paper = None
+                        log.info("Could not read pages left (%s reading): %s", daily_kind, e)
+                    daily_paper.attempted(daily_kind, today_s, paper is not None, state)
+                    timeline.add("paper_read", detail={"when": daily_kind, "pages": paper})
+                    timeline.dirty = True
+                if False:       # the old every-20-minutes read was removed in 0.13.0 (the dashboard's Read paper now button still works)
                     paper_state["last"] = time.time()
                     try:
                         paper = read_paper_left(local_cfg)

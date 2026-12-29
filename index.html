@@ -2331,6 +2331,7 @@ function bpLogEntries(){
           (d.recent_focus || []).length > 1 ? 'Windows in front lately: ' + d.recent_focus.map(x => x.ago + 's ago ' + (x.proc || '?')).join(', ') : ''].filter(Boolean).join(' · '),
         tone: okp && (d.waited_s || 0) <= 40 ? '' : 'bad' });
     }
+    else if(e.kind === 'paper_read') out.push({ t, type: 'pc', title: 'Paper read at ' + ((e.detail || {}).when === 'close' ? 'closing' : 'opening') + (typeof (e.detail || {}).pages === 'number' ? ': ' + e.detail.pages + ' prints left' : ': could not read'), detail: '', tone: typeof (e.detail || {}).pages === 'number' ? '' : 'bad' });
     else if(e.kind === 'paid_no_session') out.push({ t, type: 'session', title: 'Paid, but no session started', detail: 'In front now: ' + ((d.focus_now || {}).proc || '?') + ' · a screenshot was taken', tone: 'bad' });
     else if(e.kind === 'closed') out.push({ t, type: 'pc', title: 'Booth closed', detail: 'Closed screen on', tone: '' });
     else if(e.kind === 'shutdown') out.push({ t, type: 'pc', title: 'Scheduled shutdown', detail: 'PC switched off at ' + ((e.detail || {}).scheduled || 'the set time'), tone: '' });
@@ -2762,7 +2763,15 @@ function drawBoothSettings(host, b){
       </div>
       <p class="help" style="margin:8px 0 0">Times are the PC's own clock. A shutdown only happens if the PC was already on at that time, so a BIOS start-up near it cannot switch it straight off again. The shutdown is forced after a 20 second warning, so unsaved work in any open program is lost.</p>
       <div class="save-row"><button class="btn-primary" id="bs-save-power">Save shutdown schedule</button><span class="save-msg" id="bs-msg-power"></span></div>
-    </section>`;
+    </section>
+    ${K ? '' : `<section class="panel">
+      <h2>Paper reading</h2>
+      <p class="help">How the dashboard knows how many prints are left on the roll. Between readings it counts down with each print. Reading asks the printer, which briefly opens its settings window, so it is only done at the times below, when the booth is idle, and when you press <b>Read paper now</b>.</p>
+      <div class="set-row"><div><div class="name">Read when the booth opens</div><div class="desc">Once a day, shortly after the first opening time, as soon as the booth is idle.</div></div><div class="set-ctl"><label class="sw"><input type="checkbox" id="bs-paper-open" ${(cfg.paper || {}).on_open ? 'checked' : ''}/> On</label></div></div>
+      <div class="set-row"><div><div class="name">Read when the booth closes</div><div class="desc">Once a day, at closing time, as soon as the booth is idle.</div></div><div class="set-ctl"><label class="sw"><input type="checkbox" id="bs-paper-close" ${(cfg.paper || {}).on_close ? 'checked' : ''}/> On</label></div></div>
+      <p class="help" style="margin:8px 0 0">${mode === 'none' ? '<b>Set opening hours above first</b> (choose "Only pause alerts" or "Close and open by itself"): without them there is no opening or closing time to read at. ' : ''}Needs agent 0.13.1 or newer. If a reading fails it tries again 5 minutes later, up to 3 times.</p>
+      <div class="save-row"><button class="btn-primary" id="bs-save-paper">Save paper reading</button><span class="save-msg" id="bs-msg-paper"></span></div>
+    </section>`}`;
 
   const $ = id => host.querySelector('#' + id);
   const msg = (id, text, bad) => { const el = $(id); if(!el) return; el.textContent = text; el.style.color = bad ? 'var(--ink)' : 'var(--accent)'; clearTimeout(el._t); if(text) el._t = setTimeout(() => { el.textContent = ''; }, 4000); };
@@ -2835,6 +2844,11 @@ function drawBoothSettings(host, b){
       }
       if(pwBox.checked && !Object.values(dd).some(Boolean)) throw new Error('Tick at least one day, or turn the schedule off.');
       await patchCfg({ power: { on: pwBox.checked, days: dd } });
+    });
+  }
+  if($('bs-save-paper')){
+    guard('bs-save-paper', 'bs-msg-paper', async () => {
+      await patchCfg({ paper: { on_open: $('bs-paper-open').checked, on_close: $('bs-paper-close').checked } });
     });
   }
 }
