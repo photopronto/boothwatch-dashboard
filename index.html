@@ -827,7 +827,7 @@ async function continueAfterSignIn(){
     const { data } = await sb.auth.mfa.getAuthenticatorAssuranceLevel();
     needCode = !!data && data.nextLevel === 'aal2' && data.currentLevel !== 'aal2';
   } catch(e){ needCode = false; }
-  if(needCode) renderCodePrompt(); else renderApp();
+  if(needCode) renderCodePrompt(); else await startApp();
 }
 
 async function renderCodePrompt(errorMsg){
@@ -854,19 +854,58 @@ async function renderCodePrompt(errorMsg){
       if(!factor) throw new Error('No authenticator is set up on this account.');
       const { error } = await sb.auth.mfa.challengeAndVerify({ factorId: factor.id, code });
       if(error) throw error;
-      renderApp();
+      await startApp();
     } catch(err){ renderCodePrompt(/invalid|expired|code/i.test(err.message || '') ? 'That code did not work. Try the newest one.' : (err.message || 'Could not check the code.')); }
   };
   document.getElementById('code-form').onsubmit = e => { e.preventDefault(); submit(); };
   input.oninput = () => { input.value = input.value.replace(/\D/g, '').slice(0, 6); if(input.value.length === 6) submit(); };
 }
 
+let STAFF = null;   // set when the signed-in user is a staff login: {name, active, ends_at}
+// After sign-in: owners go straight in; a staff login only gets the restricted view, and only while the owner has switched their access on.
+async function startApp(){
+  STAFF = null;
+  try {
+    const { data } = await sb.rpc('my_access');
+    if(data && data.role === 'staff'){
+      STAFF = data;
+      if(!data.active){ renderStaffOff(data); return; }
+    }
+  } catch(e){}
+  renderApp();
+}
+function renderStaffOff(a){
+  if(pollTimer) clearInterval(pollTimer);
+  currentRefresh = null; view = null;
+  const until = a && a.starts_at && new Date(a.starts_at) > new Date() ? 'Your access starts ' + new Date(a.starts_at).toLocaleString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }) + '.' : '';
+  app.innerHTML = `
+    <div class="login-wrap">
+      <div class="login-card">
+        <img class="logo" src="logo.png" alt="Photo Pronto" />
+        <h2 style="margin:0 0 6px">Access is switched off</h2>
+        <p class="help" style="margin:0 0 14px">${esc(until || 'You can use this dashboard when Matthew has switched your access on.')}</p>
+        <button id="staff-retry" type="button">Check again</button>
+        <button id="staff-out" type="button" style="margin-top:8px">Sign out</button>
+      </div>
+    </div>`;
+  document.getElementById('staff-retry').onclick = () => startApp();
+  document.getElementById('staff-out').onclick = async () => { await sb.auth.signOut(); STAFF = null; renderLogin(); };
+}
 async function loadBooths(){
-  const { data, error } = await sb
-    .from('booths')
-    .select('*')
-    .order('name');
-  if(error){ console.error(error); return []; }
+  let data, error;
+  if(STAFF){
+    const r = await sb.rpc('staff_booths');
+    data = r.data; error = r.error;
+    if(!error && (!data || !data.length)){
+      const a = await sb.rpc('my_access');
+      if(a.data && a.data.role === 'staff' && !a.data.active){ renderStaffOff(a.data); return []; }
+    }
+    if(error){ console.error(error); return []; }
+  } else {
+    const r = await sb.from('booths').select('*').order('name');
+    data = r.data; error = r.error;
+    if(error){ console.error(error); return []; }
+  }
   const ord = b => { const o = b.config && b.config.order; return Number.isFinite(Number(o)) && o !== null ? Number(o) : 1e9; };
   return data.slice().sort((a, b) => ord(a) - ord(b) || String(a.name).localeCompare(String(b.name)));
 }
@@ -1273,6 +1312,7 @@ function saleCell(b, key, label, plain){
 }
 let periodCache = null;
 async function loadPeriodStats(booths){
+  if(STAFF) return {};
   const [yf] = periodRange('year');
   const since = addDays(yf, -8);
   if(!periodCache || Date.now() - periodCache.at > 25000 || periodCache.since > since){
@@ -1420,7 +1460,7 @@ function boothFrame(b, idx, total){
           ${reorderMode ? mv : '<svg class="go" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>'}
         </div>
       </div>
-      <div class="kpis">${kpi(b, 'today', 'Today')}${kpi(b, 'week', 'This week')}</div>
+      ${STAFF ? '' : `<div class="kpis">${kpi(b, 'today', 'Today')}${kpi(b, 'week', 'This week')}</div>`}
       ${P.chips ? `<div class="chips">${P.chips}</div>` : ''}
       ${P.badLine}
       <div class="bcard-foot">${isKiosk(b) ? (kioskPaper(b) && kioskPaper(b).ok ? `<span class="${kioskPaper(b).ok ? 'ok' : 'warn'}">${esc(paperSizesText(kioskPaper(b)))} left</span> · ` : '') + esc(kioskSyncText(kioskStatus(b))) : `<span class="${P.rollState}">${P.remaining} prints left</span>`}</div>
@@ -1681,19 +1721,19 @@ function renderApp(){
       <nav class="tabs" aria-label="Pages">
         <span class="tab-ind" aria-hidden="true"></span>
         <a href="#/booths" data-tab="booths">Booths</a>
-        <a href="#/company" data-tab="company">Company</a>
+        ${STAFF ? '' : `<a href="#/company" data-tab="company">Company</a>
         <a href="#/support" data-tab="support">Support<span class="tab-count" id="support-count" hidden>0</span></a>
-        <a href="#/settings" data-tab="settings">Settings</a>
+        <a href="#/settings" data-tab="settings">Settings</a>`}
       </nav>
       <div class="head-actions">
         <button id="signout">Sign out</button>
-        <div class="bell-wrap">
+        ${STAFF ? '' : `<div class="bell-wrap">
           <button id="bell" class="bell" aria-label="Notifications" aria-expanded="false" aria-controls="notif-panel">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/></svg>
             <span class="bell-count" id="bell-count" hidden>0</span>
           </button>
           <div class="notif-panel" id="notif-panel" role="dialog" aria-label="Notifications" hidden></div>
-        </div>
+        </div>`}
       </div>
     </header>
     <main id="view"></main>`;
@@ -1702,10 +1742,10 @@ function renderApp(){
   document.getElementById('signout').onclick = async () => {
     await sb.auth.signOut();
     if(pollTimer) clearInterval(pollTimer);
-    currentRefresh = null; view = null;
+    currentRefresh = null; view = null; STAFF = null;
     renderLogin();
   };
-  document.getElementById('bell').onclick = e => { e.stopPropagation(); notifPanelOpen ? closeNotifPanel() : openNotifPanel(); };
+  if(!STAFF) document.getElementById('bell').onclick = e => { e.stopPropagation(); notifPanelOpen ? closeNotifPanel() : openNotifPanel(); };
   if(!window.__bwGlobals){
     window.__bwGlobals = true;
     document.addEventListener('click', e => { if(notifPanelOpen && !e.target.closest('.bell-wrap')) closeNotifPanel(); });
@@ -1719,19 +1759,20 @@ function renderApp(){
       });
     }
   }
-  detectPush().then(st => { pushState = st; if(notifPanelOpen) renderNotifPanel(); });
+  if(!STAFF) detectPush().then(st => { pushState = st; if(notifPanelOpen) renderNotifPanel(); });
 
   if(window.clockTimer) clearInterval(window.clockTimer);
   window.clockTimer = setInterval(tick, 1000);
   if(pollTimer) clearInterval(pollTimer);
   const every = Math.max(5, Number(getPrefs().refreshSeconds) || 10) * 1000;
-  pollTimer = setInterval(() => { refreshNotifs(); refreshSupportCount(); if(currentRefresh) currentRefresh(); }, every);
-  refreshNotifs(); refreshSupportCount();
+  pollTimer = setInterval(() => { if(!STAFF){ refreshNotifs(); refreshSupportCount(); } if(currentRefresh) currentRefresh(); }, every);
+  if(!STAFF){ refreshNotifs(); refreshSupportCount(); }
   showPage(routeFromHash());
 }
 
 function routeFromHash(){
   const h = (location.hash || '').replace(/^#\/?/, '');
+  if(STAFF) return /^booth\/./.test(h) ? h : 'booths';
   if(/^booth\/./.test(h)) return h;
   return PAGES.includes(h) ? h : getPrefs().startPage;
 }
@@ -1784,7 +1825,7 @@ let swipeDir = 0;
 function showPage(p){
   let boothRoute = null;
   if(/^booth\/./.test(p)){ boothRoute = decodeURIComponent(p.slice(6)); p = 'booth'; }
-  else if(!PAGES.includes(p)) p = 'booths';
+  else if(!PAGES.includes(p) || (STAFF && p !== 'booths')) p = 'booths';
   view = p;
   currentRefresh = null;
   const navKey = p === 'booth' ? 'booths' : p;
@@ -1862,8 +1903,8 @@ async function refreshBooths(){
   document.getElementById('summary').innerHTML = `
     <div class="tile hero"><div class="tile-label">Online</div><div class="tile-num">${onlineCount}/${booths.length}</div><div class="tile-sub">booths checking in</div></div>
     <div class="tile ${attentionCount ? 'dark' : ''}"><div class="tile-label">Need attention</div><div class="tile-num">${attentionCount}</div><div class="tile-sub">${attentionCount ? 'open the cards below' : 'all clear'}</div></div>
-    <div class="tile"><div class="tile-label">Sales today</div><div class="tile-num">${money0(salesToday)}</div><div class="tile-sub">live booths</div></div>
-    <div class="tile tile-toggle" data-count-toggle role="button" tabindex="0" title="Tap to switch between sessions and prints"><div class="tile-label">${countKind === 'prints' ? 'Prints' : 'Sessions'} today</div><div class="tile-num">${countToday}</div><div class="tile-sub">${freeLeftOut ? 'paid booths' : 'live booths'} · tap for ${countKind === 'prints' ? 'sessions' : 'prints'}</div></div>`;
+    ${STAFF ? '' : `<div class="tile"><div class="tile-label">Sales today</div><div class="tile-num">${money0(salesToday)}</div><div class="tile-sub">live booths</div></div>
+    <div class="tile tile-toggle" data-count-toggle role="button" tabindex="0" title="Tap to switch between sessions and prints"><div class="tile-label">${countKind === 'prints' ? 'Prints' : 'Sessions'} today</div><div class="tile-num">${countToday}</div><div class="tile-sub">${freeLeftOut ? 'paid booths' : 'live booths'} · tap for ${countKind === 'prints' ? 'sessions' : 'prints'}</div></div>`}`;
   document.querySelectorAll('#summary [data-count-toggle]').forEach(el => { el.onclick = toggleCountKind; el.onkeydown = e => { if(e.key === 'Enter' || e.key === ' '){ e.preventDefault(); toggleCountKind(); } }; });
 
   fleetBeats = booths.filter(b => b.last_heartbeat_at).map(b => ({ t: new Date(b.last_heartbeat_at).getTime(), iv: checkInterval(b) }));
@@ -1875,7 +1916,7 @@ async function refreshBooths(){
   const bar = document.getElementById('reorder-bar');
   if(bar){
     bar.hidden = booths.length < 2;
-    const barHtml = reorderMode ? `<span class="help">Use the arrows to move booths, then press Done.</span><button type="button" class="btn-primary" id="reorder-done">Done</button><button type="button" class="btn-sm" id="reorder-cancel">Cancel</button>` : `<button type="button" class="btn-sm" id="reorder-btn">Reorder booths</button>`;
+    const barHtml = STAFF ? '' : reorderMode ? `<span class="help">Use the arrows to move booths, then press Done.</span><button type="button" class="btn-primary" id="reorder-done">Done</button><button type="button" class="btn-sm" id="reorder-cancel">Cancel</button>` : `<button type="button" class="btn-sm" id="reorder-btn">Reorder booths</button>`;
     if(bar.dataset.html !== barHtml){ bar.dataset.html = barHtml; bar.innerHTML = barHtml; wireReorder(bar); }
   }
   const cards = booths.map((b, i) => boothFrame(b, i, booths.length));
@@ -2043,13 +2084,14 @@ function wireBoothCards(framesEl, booths){
 
 // ═══════════════ One page per booth ═══════════════
 const BOOTH_TABS = [['overview', 'Overview'], ['controls', 'Controls'], ['settings', 'Settings'], ['logs', 'Logs']];
-const boothTabsFor = b => isKiosk(b) ? [BOOTH_TABS[0], ['scans', 'Scans'], ...BOOTH_TABS.slice(1)] : BOOTH_TABS;
+const boothTabsFor = b => STAFF ? [BOOTH_TABS[1]] : isKiosk(b) ? [BOOTH_TABS[0], ['scans', 'Scans'], ...BOOTH_TABS.slice(1)] : BOOTH_TABS;
 let boothTab = (() => { try { const t = localStorage.getItem('bw-booth-tab'); return BOOTH_TABS.some(x => x[0] === t) || t === 'scans' ? t : 'overview'; } catch(e){ return 'overview'; } })();
 let showPrintsCol = (() => { try { return localStorage.getItem('bw-prints-col') === '1'; } catch(e){ return false; } })();
 let bpId = null, bpData = null, bpHtml = {}, bpFilter = 'all', bpSettingsDrawn = false;
 const goBooth = id => { location.hash = '#/booth/' + encodeURIComponent(id); };
 
 async function loadBoothStats(id){
+  if(STAFF) return [];
   let all = [], from = 0;
   for(;;){
     const { data, error } = await sb.from('daily_stats').select('booth_id, day, sessions, prints, scans').eq('booth_id', id).order('day').range(from, from + 999);
@@ -2061,6 +2103,7 @@ async function loadBoothStats(id){
   return all;
 }
 async function loadSessionTimes(id){
+  if(STAFF) return [];
   const since = new Date(Date.now() - 90 * 86400000).toISOString();
   let all = [], from = 0;
   try {
@@ -2075,6 +2118,7 @@ async function loadSessionTimes(id){
   return all;
 }
 async function loadBoothHistory(id){
+  if(STAFF) return { alerts: [], outages: [], commands: [], reports: [], events: [] };
   const safe = async q => { try { const r = await q; return r.error ? [] : (r.data || []); } catch(e){ return []; } };
   const [alerts, outages, commands, reports, events] = await Promise.all([
     safe(sb.from('alerts').select('*').eq('booth_id', id).order('created_at', { ascending: false }).limit(200)),
@@ -2087,6 +2131,7 @@ async function loadBoothHistory(id){
 }
 // Every scan on a kiosk, start to finish (the kiosk sends one 'scan' entry per visit).
 async function loadScanVisits(id, max){
+  if(STAFF) return [];
   try {
     const { data, error } = await sb.from('booth_events').select('at, detail').eq('booth_id', id).eq('kind', 'scan').order('at', { ascending: false }).limit(max || 300);
     return error ? [] : (data || []).map(r => ({ ...(r.detail || {}), at: r.at }));
@@ -2103,7 +2148,7 @@ async function renderBoothPage(id){
   const thisBooth = booths.find(x => x.id === id);
   if(!thisBooth){ el.innerHTML = `<div class="empty">That booth was not found. <a href="#/booths">Back to the booths</a></div>`; return; }
   const tabs = boothTabsFor(thisBooth);
-  if(!tabs.some(x => x[0] === boothTab)) boothTab = 'overview';
+  if(!tabs.some(x => x[0] === boothTab)) boothTab = tabs[0][0];
   el.innerHTML = `
     <a class="bp-back" href="#/booths"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>Booths</a>
     <div id="bp-top"></div>
@@ -3160,6 +3205,12 @@ function drawSettings(){
       <div class="save-row"><button class="btn-primary" id="mc-save">Save</button><span class="save-msg" id="msg-mc"></span></div>
     </section>
 
+    <section class="panel" id="p-staff" data-stab="dashboard">
+      <h2>Staff access</h2>
+      <p class="help">A separate login for someone covering while you're away. They see which booths are online, paper levels and alerts, and can read paper, take screenshots, restart things, and switch the kiosk's out of paper screen. They can't see takings, prices, settings, logs or support reports. Access only works while the switch is on, and (if you set dates) between the start and end dates.</p>
+      <div id="staff-body"><div class="help">Loading…</div></div>
+    </section>
+
     <section class="panel" id="p-2fa" data-stab="dashboard">
       <h2>Two-step sign-in</h2>
       <p class="help">Asks for a 6-digit code from an authenticator app (Google Authenticator, 1Password, Authy and similar) each time you sign in, on top of your password.</p>
@@ -3176,8 +3227,96 @@ function drawSettings(){
     </section>`;
 
   wireSettings(booths, targets);
+  drawStaffPanel();
   document.getElementById('pref-start').value = prefs.startPage;
   document.getElementById('pref-refresh').value = String(prefs.refreshSeconds || 10);
+}
+
+// ── Staff access (owner only) ──
+const toLocalInput = iso => { if(!iso) return ''; const d = new Date(iso), z = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}T${z(d.getHours())}:${z(d.getMinutes())}`; };
+const fromLocalInput = v => v ? new Date(v).toISOString() : null;
+const fmtWhen = iso => new Date(iso).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+function staffStatus(r){
+  const now = Date.now(), st = r.starts_at && new Date(r.starts_at).getTime(), en = r.ends_at && new Date(r.ends_at).getTime();
+  if(!r.enabled) return ['off', 'Off: they cannot sign in to anything'];
+  if(st && now < st) return ['wait', 'Switched on, starts ' + fmtWhen(r.starts_at)];
+  if(en && now >= en) return ['off', 'Switched on, but ended ' + fmtWhen(r.ends_at)];
+  return ['on', 'On now' + (en ? ', until ' + fmtWhen(r.ends_at) : ', until you switch it off')];
+}
+async function staffApi(body){
+  const { data: { session } } = await sb.auth.getSession();
+  const res = await fetch(CONFIG.SUPABASE_URL + '/functions/v1/staff-admin', { method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + session.access_token, apikey: CONFIG.SUPABASE_ANON_KEY }, body: JSON.stringify(body) });
+  const out = await res.json().catch(() => ({}));
+  if(!res.ok || out.error) throw new Error(out.error || 'Something went wrong');
+  return out;
+}
+async function drawStaffPanel(){
+  const box = document.getElementById('staff-body'); if(!box || STAFF) return;
+  const { data: rows, error } = await sb.from('staff_access').select('*').order('created_at');
+  if(error){ box.innerHTML = `<div class="help">Staff access needs migration 029 (${esc(error.message)}).</div>`; return; }
+  if(document.getElementById('staff-body') !== box) return;
+  const booths = boothCache || [];
+  box.innerHTML = (rows.length ? rows.map(r => {
+    const [cls, text] = staffStatus(r);
+    const all = !r.booth_ids;
+    return `<div class="staff-card" data-staff="${esc(r.user_id)}" style="border:1px solid var(--line, #e3e4e8);border-radius:14px;padding:12px 14px;margin:0 0 12px">
+      <div class="set-row" style="margin:0"><div><div class="name">${esc(r.name || r.email)}</div><div class="desc">${esc(r.email || '')}</div></div>
+        <div class="set-ctl"><label class="sw"><input type="checkbox" data-st-on ${r.enabled ? 'checked' : ''}/> Access on</label></div></div>
+      <div class="help st-status" style="margin:6px 0 8px"><b class="${cls === 'on' ? 'ok' : cls === 'wait' ? 'warn' : ''}">${esc(text)}</b></div>
+      <div class="set-row"><div><div class="name">Only between (optional)</div><div class="desc">Leave empty to use just the switch.</div></div>
+        <div class="set-ctl" style="flex-wrap:wrap;gap:6px"><input type="datetime-local" data-st-from value="${esc(toLocalInput(r.starts_at))}" aria-label="Start"/> <span class="unit">to</span> <input type="datetime-local" data-st-to value="${esc(toLocalInput(r.ends_at))}" aria-label="End"/></div></div>
+      <div class="set-row"><div><div class="name">Booths they can use</div></div>
+        <div class="set-ctl" style="flex-wrap:wrap;gap:10px"><label class="sw"><input type="checkbox" data-st-all ${all ? 'checked' : ''}/> All</label>
+          ${booths.map(b => `<label class="sw"><input type="checkbox" data-st-booth="${esc(b.id)}" ${all || r.booth_ids.includes(b.id) ? 'checked' : ''} ${all ? 'disabled' : ''}/> ${esc(b.name)}</label>`).join('')}</div></div>
+      <div class="save-row"><button class="btn-primary" data-st-save>Save</button><button class="btn-sm" data-st-pass>New password</button><button class="btn-sm" data-st-del>Remove login</button><span class="save-msg" data-st-msg></span></div>
+    </div>`;
+  }).join('') : '<div class="help">No staff logins yet.</div>') + `
+    <div class="set-row"><div><div class="name">Add a staff login</div><div class="desc">Creates their email and password. They sign in at this same address. Access starts switched off.</div></div></div>
+    <div class="set-ctl" style="flex-wrap:wrap;gap:8px;margin:0 0 6px">
+      <input id="st-name" placeholder="Name" autocomplete="off" aria-label="Name"/><input id="st-email" type="email" placeholder="Email" autocomplete="off" aria-label="Email"/><input id="st-pass" type="text" placeholder="Password (10+ characters)" autocomplete="off" aria-label="Password"/>
+      <button class="btn-primary" id="st-add">Create login</button></div>
+    <div class="save-row" style="margin-top:0"><span class="save-msg" id="st-add-msg"></span></div>`;
+
+  const say = (el, t, bad) => { el.textContent = t; el.style.color = bad ? 'var(--bad, #c0362c)' : ''; };
+  const saveRow = async (card, patch) => {
+    const m = card.querySelector('[data-st-msg]');
+    const { error } = await sb.from('staff_access').update(patch).eq('user_id', card.dataset.staff);
+    if(error){ say(m, error.message, true); return false; }
+    say(m, 'Saved'); return true;
+  };
+  box.querySelectorAll('.staff-card').forEach(card => {
+    const allBox = card.querySelector('[data-st-all]'), boothBoxes = [...card.querySelectorAll('[data-st-booth]')];
+    allBox.onchange = () => boothBoxes.forEach(x => { x.disabled = allBox.checked; if(allBox.checked) x.checked = true; });
+    card.querySelector('[data-st-on]').onchange = async e => {
+      const ok = await saveRow(card, { enabled: e.target.checked });
+      if(ok) drawStaffPanel(); else e.target.checked = !e.target.checked;
+    };
+    card.querySelector('[data-st-save]').onclick = async () => {
+      const from = fromLocalInput(card.querySelector('[data-st-from]').value), to = fromLocalInput(card.querySelector('[data-st-to]').value);
+      if(from && to && new Date(to) <= new Date(from)){ say(card.querySelector('[data-st-msg]'), 'The end must be after the start', true); return; }
+      const ids = allBox.checked ? null : boothBoxes.filter(x => x.checked).map(x => x.dataset.stBooth);
+      if(ids && !ids.length){ say(card.querySelector('[data-st-msg]'), 'Choose at least one booth, or All', true); return; }
+      if(await saveRow(card, { starts_at: from, ends_at: to, booth_ids: ids })) drawStaffPanel();
+    };
+    card.querySelector('[data-st-pass]').onclick = async () => {
+      const pw = prompt('New password for this login (10+ characters):'); if(!pw) return;
+      const m = card.querySelector('[data-st-msg]');
+      try { await staffApi({ action: 'password', user_id: card.dataset.staff, password: pw }); say(m, 'Password changed'); } catch(e){ say(m, e.message, true); }
+    };
+    card.querySelector('[data-st-del]').onclick = async () => {
+      if(!confirm('Remove this staff login completely? They will no longer be able to sign in.')) return;
+      const m = card.querySelector('[data-st-msg]');
+      try { await staffApi({ action: 'delete', user_id: card.dataset.staff }); drawStaffPanel(); } catch(e){ say(m, e.message, true); }
+    };
+  });
+  document.getElementById('st-add').onclick = async () => {
+    const m = document.getElementById('st-add-msg');
+    try {
+      await staffApi({ action: 'create', name: document.getElementById('st-name').value, email: document.getElementById('st-email').value, password: document.getElementById('st-pass').value });
+      drawStaffPanel();
+    } catch(e){ say(m, e.message, true); }
+  };
 }
 
 // Two-step sign-in settings: turn on (scan a QR code, confirm one code) or turn off.
