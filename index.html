@@ -362,6 +362,7 @@
   .panel .help{ color: var(--muted); font-weight:500; font-size:13px; line-height:1.5; margin: 0 0 16px; max-width: 680px; }
   .panel-head{ display:flex; justify-content:space-between; align-items:flex-start; gap:12px; flex-wrap:wrap; }
   .scope{ display:flex; align-items:center; gap:10px; flex-wrap:wrap; background: var(--accent-soft); border-radius: 20px; padding: 12px 16px; margin-bottom: 14px; font-weight:600; }
+  .st-in{ width:210px; max-width:100%; box-sizing:border-box; }
   .field-in, .scope select, .panel select, .panel input[type=text], .panel input[type=number], .panel input[type=time], .panel input[type=date], .company-controls select, .company-controls input{
     background: var(--inner); color: var(--ink); border:1px solid var(--line); border-radius: 12px; padding: 8px 12px; font-size:14px; font-weight:600; min-width:0; }
   .panel input[type=number]{ width: 84px; font-family: var(--mono); font-weight:600; }
@@ -3266,7 +3267,7 @@ async function drawStaffPanel(){
         <div class="set-ctl"><label class="sw"><input type="checkbox" data-st-on ${r.enabled ? 'checked' : ''}/> Access on</label></div></div>
       <div class="help st-status" style="margin:6px 0 8px"><b class="${cls === 'on' ? 'ok' : cls === 'wait' ? 'warn' : ''}">${esc(text)}</b></div>
       <div class="set-row"><div><div class="name">Only between (optional)</div><div class="desc">Leave empty to use just the switch.</div></div>
-        <div class="set-ctl" style="flex-wrap:wrap;gap:6px"><input type="datetime-local" data-st-from value="${esc(toLocalInput(r.starts_at))}" aria-label="Start"/> <span class="unit">to</span> <input type="datetime-local" data-st-to value="${esc(toLocalInput(r.ends_at))}" aria-label="End"/></div></div>
+        <div class="set-ctl" style="flex-wrap:wrap;gap:6px"><input class="field-in st-in" type="datetime-local" data-st-from value="${esc(toLocalInput(r.starts_at))}" aria-label="Start"/> <span class="unit">to</span> <input class="field-in st-in" type="datetime-local" data-st-to value="${esc(toLocalInput(r.ends_at))}" aria-label="End"/></div></div>
       <div class="set-row"><div><div class="name">Can see support requests</div><div class="desc">Customer reports (including their email and any refund details). They can update status and notes, not delete.</div></div>
         <div class="set-ctl"><label class="sw"><input type="checkbox" data-st-support ${r.can_support ? 'checked' : ''}/> On</label></div></div>
       <div class="set-row"><div><div class="name">Booths they can use</div></div>
@@ -3277,7 +3278,7 @@ async function drawStaffPanel(){
   }).join('') : '<div class="help">No staff logins yet.</div>') + `
     <div class="set-row"><div><div class="name">Add a staff login</div><div class="desc">Creates their email and password. They sign in at this same address. Access starts switched off.</div></div></div>
     <div class="set-ctl" style="flex-wrap:wrap;gap:8px;margin:0 0 6px">
-      <input id="st-name" placeholder="Name" autocomplete="off" aria-label="Name"/><input id="st-email" type="email" placeholder="Email" autocomplete="off" aria-label="Email"/><input id="st-pass" type="text" placeholder="Password (10+ characters)" autocomplete="off" aria-label="Password"/>
+      <input class="field-in st-in" id="st-name" placeholder="Name" autocomplete="off" aria-label="Name"/><input class="field-in st-in" id="st-email" type="email" placeholder="Email" autocomplete="off" aria-label="Email"/><input class="field-in st-in" id="st-pass" type="text" placeholder="Password (10+ characters)" autocomplete="off" aria-label="Password"/>
       <button class="btn-primary" id="st-add">Create login</button></div>
     <div class="save-row" style="margin-top:0"><span class="save-msg" id="st-add-msg"></span></div>`;
 
