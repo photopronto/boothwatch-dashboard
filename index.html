@@ -678,6 +678,17 @@
   .bp-now{ display:grid; grid-template-columns: 1fr minmax(220px, 320px); gap:20px; align-items:start; margin-top:12px; }
   .bp-now-main{ min-width:0; }
   .bp-roll-top{ font-size:13px; font-weight:500; color: var(--muted); margin-bottom:8px; }
+  .roll-tag{ white-space:nowrap; }
+  @media (max-width: 640px){
+    .rolls-tbl thead{ display:none; }
+    .rolls-tbl, .rolls-tbl tbody, .rolls-tbl tr{ display:block; width:100%; }
+    .rolls-tbl tr{ display:grid; grid-template-columns: 1fr 1fr; gap:6px 14px; padding:12px 0; border-bottom:1px solid var(--line, #e3e3e3); }
+    .rolls-tbl td{ display:block; padding:0 !important; border:0 !important; text-align:left !important; white-space:normal; }
+    .rolls-tbl td::before{ content: attr(data-l); display:block; font-size:11px; font-weight:600; color: var(--muted, #888); margin-bottom:1px; }
+    .rolls-tbl td:first-child{ grid-column: 1 / -1; font-weight:700; }
+  }
+  .roll-tag{ font-size:11px; font-weight:700; padding:2px 8px; border-radius:999px; background: var(--ink, #111); color:#fff; margin-left:6px; vertical-align:1px; }
+  .muted-sm{ font-size:12px; color: var(--muted, #888); font-weight:500; }
   .paper-sizes{ display:flex; gap:24px; flex-wrap:wrap; margin:4px 0 14px; }
   .bp-roll .roll-bar + .agent-info{ margin-top:12px; line-height:1.6; }
   .paper-size b{ font-size:26px; font-weight:800; color: var(--ink); margin-right:4px; }
@@ -2262,6 +2273,45 @@ function bpNumbers(b, rows){
   return { table, wins, wd, best, first };
 }
 
+// ── Kiosk: paper rolls (when each went in, and the prints it gave) ──
+let prolls = { boothId: null, list: null };
+async function loadPaperRolls(id){
+  const { data, error } = await sb.rpc('kiosk_paper_rolls', { p_booth: id });
+  if(prolls.boothId !== id) return;
+  prolls.list = error ? [] : (data || []); bpHtml = {}; drawBoothBody();
+}
+function paperRollsPanel(){
+  const id = bpData.b.id;
+  if(prolls.boothId !== id){ prolls = { boothId: id, list: null }; loadPaperRolls(id); }
+  const L = prolls.list;
+  if(L === null) return `<section class="panel"><h2>Paper rolls</h2><div class="help" style="margin:0">Loading…</div></section>`;
+  if(!L.length) return `<section class="panel"><h2>Paper rolls</h2><div class="help" style="margin:0">No roll changes recorded yet. The kiosk records one each time the printer's count goes back up.</div></section>`;
+  const day = d => d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }) + ', ' + d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+  const lasted = (a, b) => { const h = (b - a) / 3600000; return h < 48 ? Math.round(h) + ' h' : Math.round(h / 24) + ' days'; };
+  const sizes = o => Object.entries(o || {}).sort((a, c) => sizeLen(a[0]) - sizeLen(c[0])).map(([k, n]) => `${n} × ${esc(k)}`).join(' · ');
+  const done = L.filter(x => !x.current);
+  const avg = done.length ? done.reduce((t, x) => t + x.prints, 0) / done.length : 0;
+  const avgTake = done.length ? done.reduce((t, x) => t + Number(x.takings || 0), 0) / done.length : 0;
+  const rows = L.map(x => {
+    const a = new Date(x.started_at), e = x.ended_at ? new Date(x.ended_at) : null;
+    return `<tr class="${x.current ? 'roll-current' : ''}">
+      <td data-l="Put in">${esc(day(a))}${x.current ? ' <span class="roll-tag">in use</span>' : ''}</td>
+      <td data-l="Changed">${e ? esc(day(e)) : '–'}</td>
+      <td class="num" data-l="Lasted">${esc(lasted(a, e || new Date()))}${x.current ? ' so far' : ''}</td>
+      <td class="num" data-l="Prints"><b>${fmtInt(x.prints)}</b>${x.prints ? `<div class="muted-sm">${sizes(x.by_size)}</div>` : ''}</td>
+      <td class="num" data-l="Takings">${money(Number(x.takings || 0))}</td>
+      <td class="num" data-l="Left when changed">${x.left_when_changed == null ? '–' : x.left_when_changed}</td></tr>`;
+  }).join('');
+  return `<section class="panel">
+      <h2>Paper rolls</h2>
+      ${done.length ? `<div class="paper-sizes" style="margin-bottom:6px"><div class="paper-size"><b>${avg.toFixed(avg % 1 ? 1 : 0)}</b><span>prints per roll on average</span></div><div class="paper-size"><b>${money(avgTake)}</b><span>taken per roll</span></div><div class="paper-size"><b>${done.length}</b><span>roll${done.length === 1 ? '' : 's'} used up</span></div></div>` : ''}
+      <div class="tbl-wrap"><table class="tbl rolls-tbl">
+        <thead><tr><th>Put in</th><th>Changed</th><th class="num">Lasted</th><th class="num">Prints</th><th class="num">Takings</th><th class="num" title="On the printer's count (8x12s) when the roll was changed">Left when changed</th></tr></thead>
+        <tbody>${rows}</tbody></table></div>
+      <p class="help" style="margin:10px 0 0">Prints are guests' giant prints (test prints aren't counted). "Left when changed" is the printer's count (in 8x12s) on the old roll when the new one went in: about 3 of those make one giant print.</p>
+    </section>`;
+}
+
 function bpOverviewHtml(){
   const { b, rows, history } = bpData, P = boothParts(b);
   const m = (b.config && b.config.money) || {}, free = m.free === true, priced = !free && Number(m.price || 0) > 0;
@@ -2293,6 +2343,7 @@ function bpOverviewHtml(){
       </div>
       ${alertsHtml}
     </section>
+    ${K ? paperRollsPanel() : ''}
 
     <section class="panel">
       <div class="chart-head"><h2>${W}${priced ? ' and takings' : ''}</h2>
@@ -2408,6 +2459,7 @@ function bpLogEntries(){
     else if(e.kind === 'paper_read') out.push({ t, type: 'pc', title: 'Paper read at ' + ((e.detail || {}).when === 'close' ? 'closing' : 'opening') + (typeof (e.detail || {}).pages === 'number' ? ': ' + e.detail.pages + ' prints left' : ': could not read'), detail: '', tone: typeof (e.detail || {}).pages === 'number' ? '' : 'bad' });
     else if(e.kind === 'paid_no_session') out.push({ t, type: 'session', title: 'Paid, but no session started', detail: 'In front now: ' + ((d.focus_now || {}).proc || '?') + ' · a screenshot was taken', tone: 'bad' });
     else if(e.kind === 'closed') out.push({ t, type: 'pc', title: 'Booth closed', detail: 'Closed screen on', tone: '' });
+    else if(e.kind === 'paper_roll') out.push({ t, type: 'pc', title: 'New paper roll', detail: (e.detail || {}).from != null ? 'The old roll had ' + e.detail.from + ' left on the printer\'s count' : '', tone: '' });
     else if(e.kind === 'shutdown') out.push({ t, type: 'pc', title: 'Scheduled shutdown', detail: 'PC switched off at ' + ((e.detail || {}).scheduled || 'the set time'), tone: '' });
     else if(e.kind === 'opened') out.push({ t, type: 'pc', title: 'Booth opened', detail: '', tone: '' });
   }
