@@ -93,6 +93,9 @@
   .bell-wrap{ position:relative; }
   .bell{ position:relative; width:42px; height:42px; padding:0 !important; display:inline-flex; align-items:center; justify-content:center; border-radius:50% !important; }
   .bell svg{ width:20px; height:20px; }
+  .bell.on-state{ background: var(--accent) !important; color:#fff !important; }
+  body.hide-money .money-in input{ color:transparent !important; text-shadow:none; }
+  body.hide-money .money-in input::placeholder{ color:transparent; }
   .bell-count{ position:absolute; top:-4px; right:-4px; min-width:20px; height:20px; padding:0 5px; border-radius:999px; background: var(--accent); color:#fff;
     font-family: var(--mono); font-weight:600; font-size:11px; line-height:20px; text-align:center; }
   .notif-panel{ position:absolute; right:0; top: calc(100% + 10px); width: min(420px, calc(100vw - 32px)); max-height: min(560px, calc(100vh - 120px)); overflow:auto;
@@ -1060,8 +1063,8 @@ function renderNotifPanel(){
     <div class="np-item ${panelNew.has(n.id) || !n.read_at ? 'unread' : ''} ${n.severity === 'info' ? 'info' : ''}" data-notif="${n.id}" data-booth="${esc(n.booth_id || '')}" data-kind="${esc(n.kind || '')}" tabindex="0">
       <span class="np-dot"></span>
       <div style="min-width:0">
-        <div class="np-title">${esc(n.title)}</div>
-        ${n.body ? `<div class="np-body">${esc(n.body)}</div>` : ''}
+        <div class="np-title">${esc(maskMoneyText(n.title))}</div>
+        ${n.body ? `<div class="np-body">${esc(maskMoneyText(n.body))}</div>` : ''}
         <div class="np-time">${hms(new Date(n.created_at))} · ${esc(fmtAgo(n.created_at))}</div>
       </div>
     </div>`).join('');
@@ -1255,8 +1258,12 @@ function askChoice(title, choices){
   });
 }
 
-const money = n => new Intl.NumberFormat('en-GB', { style: 'currency', currency: 'GBP' }).format(Number.isFinite(n) ? n : 0);
-const money0 = n => new Intl.NumberFormat('en-GB', { style: 'currency', currency: 'GBP', maximumFractionDigits: 0 }).format(Number.isFinite(n) ? n : 0);
+// "Hide money" (the eye button in the header): masks every £ figure, for training someone without showing takings. Saved in this browser.
+let hideMoney = (() => { try { return localStorage.getItem('bw-hide-money') === '1'; } catch(e){ return false; } })();
+const MONEY_MASK = '£•••';
+const maskMoneyText = t => hideMoney ? String(t).replace(/-?£\s?[\d,]+(\.\d+)?k?/g, MONEY_MASK) : t;
+const money = n => hideMoney ? MONEY_MASK : new Intl.NumberFormat('en-GB', { style: 'currency', currency: 'GBP' }).format(Number.isFinite(n) ? n : 0);
+const money0 = n => hideMoney ? MONEY_MASK : new Intl.NumberFormat('en-GB', { style: 'currency', currency: 'GBP', maximumFractionDigits: 0 }).format(Number.isFinite(n) ? n : 0);
 
 // ── dashboard preferences (kept in this browser only) ──
 const PREF_DEFAULTS = { startPage: 'booths', showClock: true, openDetails: false };
@@ -1739,6 +1746,9 @@ function renderApp(){
       </nav>
       <div class="head-actions">
         <button id="signout">Sign out</button>
+        ${STAFF ? '' : `<button id="money-toggle" class="bell" type="button" aria-pressed="false" title="Hide money figures" aria-label="Hide money figures">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><path id="money-slash" d="M4 4l16 16"/></svg>
+        </button>`}
         ${STAFF ? '' : `<div class="bell-wrap">
           <button id="bell" class="bell" aria-label="Notifications" aria-expanded="false" aria-controls="notif-panel">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/></svg>
@@ -1757,6 +1767,19 @@ function renderApp(){
     currentRefresh = null; view = null; STAFF = null;
     renderLogin();
   };
+  if(!STAFF){
+    const mt = document.getElementById('money-toggle');
+    const paint = () => { mt.classList.toggle('on-state', hideMoney); mt.setAttribute('aria-pressed', hideMoney); mt.title = hideMoney ? 'Money figures are hidden. Tap to show them' : 'Hide money figures'; document.getElementById('money-slash').style.display = hideMoney ? '' : 'none'; document.body.classList.toggle('hide-money', hideMoney); };
+    paint();
+    mt.onclick = () => {
+      hideMoney = !hideMoney;
+      try { localStorage.setItem('bw-hide-money', hideMoney ? '1' : '0'); } catch(e){}
+      paint(); const y = window.scrollY;
+      lastFramesHtml = null; bpHtml = {}; periodCache = null; bpSettingsDrawn = false;
+      showPage(routeFromHash()); setTimeout(() => window.scrollTo(0, y), 300);
+      if(notifPanelOpen) renderNotifPanel();
+    };
+  }
   if(!STAFF) document.getElementById('bell').onclick = e => { e.stopPropagation(); notifPanelOpen ? closeNotifPanel() : openNotifPanel(); };
   if(!window.__bwGlobals){
     window.__bwGlobals = true;
@@ -3979,7 +4002,7 @@ function drawBarChart(host, o){
   const y = v => m.t + ph * (1 - (v - lo) / (hi - lo));
   const y0 = y(0);
   const band = pw / Math.max(n, hasCmp ? o.cmp.length : 0, 1), bw = Math.max(2, Math.min(18, band * (hasCmp ? 0.36 : 0.6)));
-  const tickFmt = v => o.metric === 'avg' ? String(Math.round(v * 10) / 10) : isMoneyMetric(o.metric) ? (Math.abs(v) >= 1000 ? '£' + (v / 1000).toFixed(v % 1000 ? 1 : 0) + 'k' : '£' + Math.round(v)) : String(Math.round(v));
+  const tickFmt = v => o.metric === 'avg' ? String(Math.round(v * 10) / 10) : isMoneyMetric(o.metric) ? (hideMoney ? '' : Math.abs(v) >= 1000 ? '£' + (v / 1000).toFixed(v % 1000 ? 1 : 0) + 'k' : '£' + Math.round(v)) : String(Math.round(v));
   let g = '';
   for(let v = lo; v <= hi + step / 2; v += step){
     g += `<line x1="${m.l}" x2="${W - m.r}" y1="${y(v)}" y2="${y(v)}" stroke="${v === 0 ? '#9AA0AA' : '#E1E3E8'}" stroke-width="1"/>`;
