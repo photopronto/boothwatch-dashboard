@@ -2089,10 +2089,10 @@ function wireBoothCards(framesEl, booths){
   framesEl.querySelectorAll('[data-reset]').forEach(btn => {
     btn.onclick = async () => {
       const kb = isKiosk(find(btn.dataset.reset));
-      if(!confirm(kb ? 'Mark the paper roll as replaced? This takes the out of paper screen off the kiosk (within about 15 seconds). If the printer still reports no paper on its next reading, it comes back.' : 'Mark the paper roll as replaced? The prints-left counter goes back to a full roll.')) return;
+      if(!confirm(kb ? 'Mark the paper roll as replaced? This takes the out of paper screen off the kiosk (within about 15 seconds) and asks the printer how much paper is on the roll (needs kiosk 1.36.3 or newer for the reading). If the printer still reports no paper, the screen comes back.' : 'Mark the paper roll as replaced? The prints-left counter goes back to a full roll.')) return;
       const { error } = await sb.rpc('reset_roll', { p_booth_id: btn.dataset.reset });
       if(error){ alert(error.message); return; }
-      if(kb) toast('The kiosk goes back to normal within 15 seconds');
+      if(kb){ toast('The out of paper screen clears within 15 seconds, and the kiosk is reading the paper from the printer…'); await sendCommand(btn.dataset.reset, 'read_paper', {}); return; }
       lastFramesHtml = null; bpHtml = {}; refreshView();
     };
   });
