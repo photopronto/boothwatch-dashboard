@@ -1599,7 +1599,7 @@ function kioskControls(b){
     </section>
     <section class="panel">
       <h2>Restart and paper</h2>
-      <p class="help">Restarting the PC takes the kiosk offline for a couple of minutes. Prints left ticks down by one for every giant print: press <b>Roll changed</b> when you fit a new roll, and set how many prints a roll gives in the Settings tab.</p>
+      <p class="help">Restarting the PC takes the kiosk offline for a couple of minutes. Prints left ticks down by one for every giant print: press <b>Roll changed</b> when you fit a new roll (it also clears the out of paper screen), and set how many prints a roll gives in the Settings tab.</p>
       <div class="controls">
         <button data-reset="${esc(b.id)}" title="Use after fitting a new roll">Roll changed</button>
         <button class="danger" data-restart-pc="${esc(b.id)}" ${busy || !online ? 'disabled' : ''}>Restart PC</button>
@@ -2088,8 +2088,11 @@ function wireBoothCards(framesEl, booths){
   });
   framesEl.querySelectorAll('[data-reset]').forEach(btn => {
     btn.onclick = async () => {
-      if(!confirm('Mark the paper roll as replaced? The prints-left counter goes back to a full roll.')) return;
-      await sb.rpc('reset_roll', { p_booth_id: btn.dataset.reset });
+      const kb = isKiosk(find(btn.dataset.reset));
+      if(!confirm(kb ? 'Mark the paper roll as replaced? This takes the out of paper screen off the kiosk (within about 15 seconds). If the printer still reports no paper on its next reading, it comes back.' : 'Mark the paper roll as replaced? The prints-left counter goes back to a full roll.')) return;
+      const { error } = await sb.rpc('reset_roll', { p_booth_id: btn.dataset.reset });
+      if(error){ alert(error.message); return; }
+      if(kb) toast('The kiosk goes back to normal within 15 seconds');
       lastFramesHtml = null; bpHtml = {}; refreshView();
     };
   });
