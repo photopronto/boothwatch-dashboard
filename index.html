@@ -1260,7 +1260,7 @@ function askChoice(title, choices){
 
 // "Hide money" (the eye button in the header): masks every £ figure, for training someone without showing takings. Saved in this browser.
 let hideMoney = (() => { try { return localStorage.getItem('bw-hide-money') === '1'; } catch(e){ return false; } })();
-const MONEY_MASK = '£•••';
+const MONEY_MASK = '';
 const maskMoneyText = t => hideMoney ? String(t).replace(/-?£\s?[\d,]+(\.\d+)?k?/g, MONEY_MASK) : t;
 const money = n => hideMoney ? MONEY_MASK : new Intl.NumberFormat('en-GB', { style: 'currency', currency: 'GBP' }).format(Number.isFinite(n) ? n : 0);
 const money0 = n => hideMoney ? MONEY_MASK : new Intl.NumberFormat('en-GB', { style: 'currency', currency: 'GBP', maximumFractionDigits: 0 }).format(Number.isFinite(n) ? n : 0);
