@@ -2358,7 +2358,7 @@ function bpOverviewHtml(){
       <div class="bp-roll-top">Paper left on the roll</div>
       <div class="paper-sizes">${Object.entries(KP.left || {}).sort((a, c) => sizeLen(a[0]) - sizeLen(c[0])).map(([sz, n]) => `<div class="paper-size ${KP.ok ? '' : 'low'}"><b>${n}</b><span>× ${esc(sz)}</span></div>`).join('')}</div>
       <div class="roll-bar"><div class="roll-fill ${KP.ok ? 'ok' : 'warn'}" style="width:${KP.roll_size ? Math.max(0, Math.min(100, 100 * KP.count / KP.roll_size)) : 0}%"></div></div>
-      <div class="agent-info">Printer: ${KP.count}${KP.roll_size ? ' of ' + KP.roll_size : ''} (it counts in 8x12 prints)${KP.count_at ? ' · checked ' + esc(fmtAgo(new Date(KP.count_at * 1000).toISOString())) : ''}${learnedN < 3 ? ' · still learning how much each size uses' : ''}</div>
+      <div class="agent-info">Printer: ${KP.since_read ? 'about ' : ''}${KP.count}${KP.roll_size ? ' of ' + KP.roll_size : ''} (it counts in 8x12 prints)${KP.since_read ? ` · it said ${KP.read_count} when checked ${KP.count_at ? esc(fmtAgo(new Date(KP.count_at * 1000).toISOString())) : ''}, ${KP.since_read} print${KP.since_read === 1 ? '' : 's'} since (it's checked again when the kiosk is quiet)` : (KP.count_at ? ' · checked ' + esc(fmtAgo(new Date(KP.count_at * 1000).toISOString())) : '')}${learnedN < 3 ? ' · still learning how much each size uses' : ''}</div>
     </div>` : isKiosk(b) ? '' : `<div class="bp-roll"><div class="bp-roll-top"><b>${P.remaining}</b> prints left on the roll <span>of ${b.roll_capacity}</span></div><div class="roll-bar"><div class="roll-fill ${P.rollState}" style="width:${P.pct}%"></div></div>${P.paperLine}</div>`;
   return `
     <section class="panel">
