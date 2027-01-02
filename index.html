@@ -2650,6 +2650,7 @@ const SCAN_SOURCE = { strip: 'Strip', receipt: 'Receipt (QR on the strip slot)',
 const SCAN_KIND = { venue: 'Venue booth strip', analogue: 'Analogue (chemical) strip', film: 'Film-style strip', film_logo: 'Strip with a logo', clean: 'Plain-background strip', other: 'Something else' };
 function scanMatchText(v){
   const m = v.match || 'none', at = v.booth ? ' · ' + v.booth : '';
+  if(m === 'no_paper') return 'Not sold: not enough paper left (no payment taken)';
   if(m === 'matched') return 'Matched to a session' + at;
   if(m === 'receipt') return 'Receipt for a session' + at;
   if(m.startsWith('matched_')) return 'Matched to a session' + at + ' (' + ({ used: 'already printed', expired: 'photos expired', incomplete: 'photos still arriving' }[m.slice(8)] || m.slice(8)) + ')';
